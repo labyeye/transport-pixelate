@@ -19,6 +19,7 @@ import { DeliveryAttempt } from "../models/DeliveryAttempt.js";
 import { CreditWallet } from "../models/CreditWallet.js";
 import { CreditLedger } from "../models/CreditLedger.js";
 import { CreditTopup } from "../models/CreditTopup.js";
+import { SubscriptionInvoice } from "../models/SubscriptionInvoice.js";
 
 process.env.RAZORPAY_KEY_ID = "rzp_test_x";
 process.env.RAZORPAY_KEY_SECRET = "secret_x";
@@ -245,6 +246,20 @@ describe("plan payment bonus", () => {
     await activateFromPending(sub, "pay_plan");
     await new Promise((r) => setTimeout(r, 200));
     expect((await credits.getBalance(org)).bonus).toBe(1000); // Rs 10,000 paid -> 10% = 1000
+  });
+
+  it("a paid plan gets one tax invoice, even if verify and webhook both run", async () => {
+    const { org, token } = await signup();
+    const sub = await Subscription.findOne({ organization: org });
+    sub.pending = { orderId: "order_i", tier: "pro", vehicles: 5, billingCycle: "monthly", amount: 118000, subtotal: 100000, gstAmount: 18000, rate: 20000 };
+    await sub.save();
+    await activateFromPending(sub, "pay_inv");
+    await activateFromPending(await Subscription.findOne({ organization: org }), "pay_inv");
+    expect(await SubscriptionInvoice.countDocuments({ organization: org })).toBe(1);
+    const res = await request(app).get("/api/v1/subscription/invoices").set(auth(token));
+    expect(res.status).toBe(200);
+    expect(res.body.data.invoices[0].invoiceNumber).toMatch(/^INV-TRN-\d{4}$/);
+    expect(res.body.data.invoices[0].amount).toBe(118000);
   });
 });
 

@@ -2,6 +2,9 @@ import { onSubscriptionPaid } from "../credits/credits.service.js";
 import { Subscription } from "../../models/Subscription.js";
 import { Vehicle } from "../../models/Vehicle.js";
 import { OfferCode } from "../../models/OfferCode.js";
+import { SubscriptionInvoice } from "../../models/SubscriptionInvoice.js";
+import { nextSeq } from "../../models/Counter.js";
+import { Types } from "mongoose";
 import { badRequest, conflict, HttpError } from "../../utils/errors.js";
 import { FEATURES, GRACE_DAYS, TRIAL_DAYS, TRIAL_VEHICLES } from "./pricing.js";
 
@@ -95,6 +98,30 @@ export async function findOffer(code) {
 }
 
 /** Turns a verified, paid pending order into live access. Idempotent per payment id. */
+const PLATFORM = new Types.ObjectId("000000000000000000000001"); // same platform-wide counter owner as credit top-up invoices
+
+/** Tax invoice for a paid plan. A failure here must never undo an activated plan, so it only logs. */
+async function createInvoice(sub, p, paymentId) {
+  try {
+    if (await SubscriptionInvoice.exists({ razorpayPaymentId: paymentId })) return;
+    const seq = await nextSeq(PLATFORM, "subscription-invoice");
+    await SubscriptionInvoice.create({
+      organization: sub.organization,
+      invoiceNumber: `INV-TRN-${String(seq).padStart(4, "0")}`,
+      tier: p.tier,
+      vehicles: p.vehicles,
+      billingCycle: p.billingCycle,
+      subtotal: p.subtotal,
+      gstAmount: p.gstAmount,
+      amount: p.amount,
+      razorpayOrderId: p.orderId,
+      razorpayPaymentId: paymentId,
+    });
+  } catch (e) {
+    console.error("[subscription] invoice:", e.message);
+  }
+}
+
 export async function activateFromPending(sub, paymentId) {
   if (sub.razorpayPaymentId === paymentId || !sub.pending?.orderId) return sub;
   const p = sub.pending.toObject(); // a copy: clearing sub.pending below would blank a live subdocument
@@ -122,6 +149,7 @@ export async function activateFromPending(sub, paymentId) {
   sub.razorpayPaymentId = paymentId;
   sub.pending = undefined;
   await sub.save();
+  await createInvoice(sub, p, paymentId);
   if (p.offerCode)
     await OfferCode.updateOne({ code: p.offerCode }, { $inc: { usedCount: 1 } });
   onSubscriptionPaid(sub.organization, {

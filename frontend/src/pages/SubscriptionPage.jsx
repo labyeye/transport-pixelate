@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CreditCard, Truck } from "lucide-react";
+import { CalendarClock, CreditCard, FileText, Truck } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { PageHeader, PrimaryButton } from "@/components/common/PageHeader";
 import { Field, inputCls } from "@/components/common/Field";
@@ -9,6 +9,8 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { get, post } from "@/services/api";
 import { errMsg } from "@/lib/errors";
+import { buildInvoiceHTML } from "@/lib/buildInvoiceHTML";
+import { openPrintWindow } from "@/lib/printWindow";
 import { formatDate } from "@/lib/utils";
 
 // The API works in paise.
@@ -39,6 +41,27 @@ export default function SubscriptionPage() {
     queryKey: ["subscription"],
     queryFn: async () => (await get("/subscription")).data,
   });
+  const invoices = useQuery({
+    queryKey: ["subscription-invoices"],
+    enabled: canManage,
+    queryFn: async () => (await get("/subscription/invoices")).data,
+  });
+  const printInvoice = (inv) => {
+    const o = invoices.data?.organization || {};
+    const w = openPrintWindow(
+      buildInvoiceHTML({
+        invoiceNumber: inv.invoiceNumber,
+        product: "NestTransport",
+        plan: inv.tier,
+        billingCycle: inv.billingCycle,
+        amount: inv.amount / 100, // paise -> rupees, GST included
+        paidAt: inv.paidAt,
+        company: { name: o.name, address: o.address, gstNumber: o.gstNumber, phone: o.phone },
+      }),
+      true,
+    );
+    if (!w) toast({ title: "Allow pop-ups to download the invoice", variant: "destructive" });
+  };
   const [form, setForm] = useState({
     vehicles: 10,
     tier: "pro",
@@ -262,6 +285,30 @@ export default function SubscriptionPage() {
           >
             {pay.isPending ? "Opening payment…" : "Pay & activate"}
           </PrimaryButton>
+        </div>
+      )}
+
+      {canManage && !!invoices.data?.invoices?.length && (
+        <div className="border-2 border-black bg-white p-4 mt-6">
+          <h2 className="font-bold mb-3 flex items-center gap-2">
+            <FileText className="w-4 h-4" /> Invoices
+          </h2>
+          <ul className="divide-y divide-black/10">
+            {invoices.data.invoices.map((inv) => (
+              <li key={inv._id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                <span>
+                  <b>{inv.invoiceNumber}</b> · {formatDate(inv.paidAt)} · ₹{(inv.amount / 100).toLocaleString("en-IN")}
+                </span>
+                <button
+                  type="button"
+                  className="border-2 border-black px-2 py-1 text-xs font-bold hover:bg-black hover:text-white"
+                  onClick={() => printInvoice(inv)}
+                >
+                  Download
+                </button>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </AppLayout>

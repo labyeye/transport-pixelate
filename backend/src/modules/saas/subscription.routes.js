@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { Vehicle } from "../../models/Vehicle.js";
+import { Organization } from "../../models/Organization.js";
+import { SubscriptionInvoice } from "../../models/SubscriptionInvoice.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import { ah } from "../../utils/asyncHandler.js";
@@ -68,6 +70,19 @@ r.get(
   ah(async (req, res) =>
     res.json({ success: true, data: await view(req) }),
   ),
+);
+
+// Paid plan invoices (newest first) plus the buyer details the printed tax invoice needs.
+r.get(
+  "/invoices",
+  requirePermission("settings:write"),
+  ah(async (req, res) => {
+    const [invoices, org] = await Promise.all([
+      SubscriptionInvoice.find({ ...orgScope(req) }).sort({ paidAt: -1 }).limit(100).lean(),
+      Organization.findOne({ _id: req.user.organization }).select("name phone address gstNumber").lean(),
+    ]);
+    res.json({ success: true, data: { invoices, organization: org } });
+  }),
 );
 
 r.post(
