@@ -20,8 +20,24 @@ export function toCsv(columns, rows, { notes = [] } = {}) {
   );
   const tail = notes.map((n) => cell(`Note: ${n}`));
   return (
-    "﻿" +
+    "\uFEFF" +
     [head, ...body, ...(tail.length ? ["", ...tail] : [])].join("\r\n") +
     "\r\n"
   );
+}
+
+/** Streams CSV rows in bounded chunks to avoid building one giant string in memory (PERF-01). */
+export function writeCsvStream(res, columns, rows, { notes = [], chunkSize = 500 } = {}) {
+  res.write("\uFEFF" + columns.map((c) => cell(c.label)).join(",") + "\r\n");
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows
+      .slice(i, i + chunkSize)
+      .map((r) => columns.map((c) => cell(r[c.key], c.type)).join(","))
+      .join("\r\n");
+    res.write(chunk + "\r\n");
+  }
+  if (notes.length) {
+    res.write("\r\n" + notes.map((n) => cell(`Note: ${n}`)).join("\r\n") + "\r\n");
+  }
+  res.end();
 }

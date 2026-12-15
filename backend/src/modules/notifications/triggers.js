@@ -131,3 +131,13 @@ export const emergencyReported = (trip, notes, driverName) =>
       link: "/trips",
     });
   });
+
+export const passengersLeftOnBoard = (trip, names) =>
+  safe(async () => {
+    const { vars } = await context(trip);
+    await notify("passenger_left_on_board", {
+      org: trip.organization,
+      vars: { ...vars, passengers: names.join(", ") },
+      link: "/trips",
+    });
+  });

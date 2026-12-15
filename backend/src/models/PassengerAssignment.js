@@ -14,7 +14,9 @@ const assignmentSchema = new Schema(
       required: true,
     },
     route: { type: Schema.Types.ObjectId, ref: "Route", required: true },
-    pickupStop: { type: String, required: true }, // stop name on the route
+    pickupStopId: { type: Schema.Types.ObjectId },
+    dropStopId: { type: Schema.Types.ObjectId },
+    pickupStop: { type: String, required: true }, // display snapshot
     dropStop: { type: String, required: true },
     active: { type: Boolean, default: true },
   },

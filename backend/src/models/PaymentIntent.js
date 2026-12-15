@@ -13,5 +13,6 @@ const intentSchema = new Schema(
   },
   { timestamps: true },
 );
+intentSchema.index({ organization: 1, invoice: 1 });
 
 export const PaymentIntent = model("PaymentIntent", intentSchema);

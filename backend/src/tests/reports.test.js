@@ -49,11 +49,16 @@ async function world(email) {
   const route = await post("/api/v1/routes", {
     name: "Route One",
     code: "R1",
+    operatingDays: [0, 1, 2, 3, 4, 5, 6],
     stops: [
       { name: "A", lat: 1, lng: 1 },
       { name: "B", lat: 2, lng: 2 },
     ],
   });
+  await request(app)
+    .patch(`/api/v1/routes/${route._id}/active`)
+    .set(auth(t))
+    .send({ active: true });
   const vehicle = await post("/api/v1/vehicles", {
     registrationNumber: `MH12AB${8000 + ++n}`,
     capacity: 30,
@@ -85,6 +90,7 @@ async function world(email) {
       durationMin: 30,
       vehicle: vehicleId,
       driver: driverId,
+      allowBackfill: date < new Date().toISOString().slice(0, 10) || undefined,
     });
     const doc = await Trip.findById(t0._id);
     const set = { status, ...extra };

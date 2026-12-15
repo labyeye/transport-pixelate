@@ -8,22 +8,73 @@ import { Passenger } from "../../models/Passenger.js";
 import { PassengerAssignment } from "../../models/PassengerAssignment.js";
 import { nextSeq } from "../../models/Counter.js";
 import { conflict, notFound, badRequest } from "../../utils/errors.js";
+import { withResourceLocks, withTransaction } from "../../utils/withTransaction.js";
 
 // ---------------------------------------------------------------------------------------------
 // All amounts are integers in minor units (paise). Never use floating point for money here.
 // ---------------------------------------------------------------------------------------------
 
 export const periodOk = (p) => /^[\w .-]{1,20}$/.test(p);
+
+const MONTHS = {
+  jan: "01", january: "01", feb: "02", february: "02", mar: "03", march: "03",
+  apr: "04", april: "04", may: "05", jun: "06", june: "06",
+  jul: "07", july: "07", aug: "08", august: "08", sep: "09", sept: "09", september: "09",
+  oct: "10", october: "10", nov: "11", november: "11", dec: "12", december: "12",
+};
+
+/**
+ * BL-07: Normalizes free-text periods (e.g. "2030-04", "April 2030", "2030-05")
+ * into canonical keys according to plan frequency (`monthly` -> YYYY-MM, `term` -> YYYY-T1..T4).
+ */
+export function canonicalPeriodKey(rawPeriod, frequency = "monthly") {
+  const s = String(rawPeriod || "").trim();
+  const termExplicit =
+    s.match(/^(\d{4})[- ]?t(?:erm)?[- ]?([1-4])$/i) ||
+    s.match(/^t(?:erm)?[- ]?([1-4])[- ]?(\d{4})$/i);
+  if (termExplicit) {
+    const year = termExplicit[1].length === 4 ? termExplicit[1] : termExplicit[2];
+    const num = termExplicit[1].length === 4 ? termExplicit[2] : termExplicit[1];
+    return `${year}-T${num}`;
+  }
+  let year = null,
+    month = null;
+  let m = s.match(/^(\d{4})[-/](\d{1,2})$/);
+  if (m) {
+    year = m[1];
+    month = String(Number(m[2])).padStart(2, "0");
+  } else if ((m = s.match(/^(\d{1,2})[-/](\d{4})$/))) {
+    month = String(Number(m[1])).padStart(2, "0");
+    year = m[2];
+  } else if ((m = s.match(/^([a-z]+)[-\s]+(\d{4})$/i)) && MONTHS[m[1].toLowerCase()]) {
+    month = MONTHS[m[1].toLowerCase()];
+    year = m[2];
+  } else if ((m = s.match(/^(\d{4})[-\s]+([a-z]+)$/i)) && MONTHS[m[2].toLowerCase()]) {
+    year = m[1];
+    month = MONTHS[m[2].toLowerCase()];
+  }
+  if (year && month && Number(month) >= 1 && Number(month) <= 12) {
+    if (frequency === "term") {
+      const q = Math.ceil(Number(month) / 3);
+      return `${year}-T${q}`;
+    }
+    return `${year}-${month}`;
+  }
+  return s.toLowerCase().replace(/\s+/g, "-");
+}
+
 const inPeriod = (c, period) =>
   (!c.fromPeriod || period >= c.fromPeriod) &&
   (!c.toPeriod || period <= c.toPeriod);
 
 /** Rebuild total/paid/balance/status from the lines, payments and refunds. Safe to call repeatedly. */
-export async function recompute(invoiceId) {
-  const inv = await Invoice.findById(invoiceId);
+export async function recompute(invoiceId, org = null, session = null) {
+  const q = Invoice.findOne(org ? { _id: invoiceId, organization: org } : { _id: invoiceId });
+  if (session) q.session(session);
+  const inv = await q;
   if (!inv) throw notFound("Invoice not found");
-  const [pay] = await Payment.aggregate([
-    { $match: { invoice: inv._id } },
+  const agg = Payment.aggregate([
+    { $match: { organization: inv.organization, invoice: inv._id } },
     {
       $group: {
         _id: null,
@@ -32,6 +83,8 @@ export async function recompute(invoiceId) {
       },
     },
   ]);
+  if (session) agg.session(session);
+  const [pay] = await agg;
   const raw = inv.lines.reduce((a, l) => a + l.amount, 0);
   inv.total = Math.max(0, raw);
   inv.paid = (pay?.paid ?? 0) - (pay?.refunded ?? 0);
@@ -39,7 +92,7 @@ export async function recompute(invoiceId) {
   if (inv.status !== "void")
     inv.status =
       inv.balance <= 0 ? "paid" : inv.paid > 0 ? "partially_paid" : "issued";
-  await inv.save();
+  await inv.save(session ? { session } : {});
   return inv;
 }
 
@@ -61,7 +114,8 @@ export function pickPlans(assignments, plans) {
       (p) =>
         p.kind === "stop" &&
         String(p.route) === routeId &&
-        p.stopName === a.pickupStop,
+        ((p.stopId && a.pickupStopId && String(p.stopId) === String(a.pickupStopId)) ||
+          p.stopName === a.pickupStop),
     );
     const route = plans.find(
       (p) => p.kind === "route" && String(p.route) === routeId,
@@ -121,6 +175,22 @@ export async function generateInvoices(
       a,
     ]);
   const out = { created: [], skipped: [], totalAmount: 0 };
+  const invoicesByPassenger = new Map();
+  if (passengers.length) {
+    const existingAll = await Invoice.find({
+      organization: org,
+      passenger: { $in: passengers.map((p) => p._id) },
+      status: { $ne: "void" },
+    })
+      .select("passenger billedKeys generatedKey")
+      .lean();
+    for (const inv of existingAll) {
+      const k = String(inv.passenger);
+      const list = invoicesByPassenger.get(k);
+      if (list) list.push(inv);
+      else invoicesByPassenger.set(k, [inv]);
+    }
+  }
   for (const p of passengers) {
     let mine = byPassenger.get(String(p._id)) ?? [];
     if (route) mine = mine.filter((a) => String(a.route._id) === String(route));
@@ -140,7 +210,37 @@ export async function generateInvoices(
       });
       continue;
     }
-    const feeLines = fees.map(({ plan, routeCode }) => ({
+    const candidateKeys = fees.map(
+      ({ plan }) => `${p._id}:${plan._id}:${canonicalPeriodKey(period, plan.frequency)}`,
+    );
+    const canonPeriod = canonicalPeriodKey(period, "monthly");
+    const existingInvs = (invoicesByPassenger.get(String(p._id)) ?? []).filter(
+      (inv) =>
+        (inv.billedKeys ?? []).some((k) => candidateKeys.includes(k)) ||
+        inv.generatedKey === `${p._id}:${canonPeriod}` ||
+        inv.generatedKey === `${p._id}:${period}`,
+    );
+    const alreadyBilled = new Set(
+      existingInvs.flatMap((inv) => inv.billedKeys ?? []),
+    );
+    const unbilledFees = fees.filter(({ plan }, idx) => {
+      const k = candidateKeys[idx];
+      // Also catch legacy invoices generated under generatedKey before billedKeys existed
+      return existingInvs.every((e) => !e.billedKeys?.length)
+        ? existingInvs.length === 0
+        : !alreadyBilled.has(k);
+    });
+    if (!unbilledFees.length) {
+      out.skipped.push({
+        passenger: p.name,
+        reason: `Already invoiced for ${period}`,
+      });
+      continue;
+    }
+    const unbilledKeys = unbilledFees.map(
+      ({ plan }) => `${p._id}:${plan._id}:${canonicalPeriodKey(period, plan.frequency)}`,
+    );
+    const feeLines = unbilledFees.map(({ plan, routeCode }) => ({
       description: routeCode ? `${plan.name} (${routeCode})` : plan.name,
       kind: "fee",
       amount: plan.amount,
@@ -155,14 +255,7 @@ export async function generateInvoices(
         period,
       ),
     ];
-    const key = `${p._id}:${period}`;
-    if (await Invoice.exists({ organization: org, generatedKey: key })) {
-      out.skipped.push({
-        passenger: p.name,
-        reason: `Already invoiced for ${period}`,
-      });
-      continue;
-    }
+    const key = `${p._id}:${canonPeriod}`;
     const total = Math.max(
       0,
       lines.reduce((a, l) => a + l.amount, 0),
@@ -183,8 +276,9 @@ export async function generateInvoices(
         dueDate,
         lines,
         generatedKey: key,
+        billedKeys: unbilledKeys,
       });
-      await recompute(inv._id);
+      await recompute(inv._id, org);
       out.created.push({ passenger: p.name, number: inv.number, total });
       out.totalAmount += total;
     } catch (e) {
@@ -251,118 +345,169 @@ export async function recordPayment(
     clientRef,
   },
 ) {
-  const inv = await Invoice.findOne({ _id: invoice, organization: org });
-  if (!inv) throw notFound("Invoice not found");
-  // A retry of something already recorded must succeed with the original, even if the invoice has since been settled.
-  const prior = await findPrior(org, {
-    invoice: inv._id,
-    clientRef,
-    razorpayPaymentId,
-  });
-  if (prior)
-    return {
-      payment: prior,
-      invoice: await recompute(inv._id),
-      duplicate: true,
-    };
-  if (inv.status === "void") throw conflict("This invoice is void");
-  if (!Number.isInteger(amount) || amount < 1)
-    throw badRequest("Amount must be positive");
-  if (source === "manual" && amount > inv.balance)
-    throw conflict(`Amount exceeds the outstanding balance (${inv.balance})`);
-  const seq = await nextSeq(org, "receipt");
-  let pay;
-  try {
-    pay = await Payment.create({
-      organization: org,
-      number: `RCT-${String(seq).padStart(5, "0")}`,
-      invoice: inv._id,
-      passenger: inv.passenger,
-      amount,
-      method,
-      reference,
-      receivedAt: receivedAt ?? new Date(),
-      recordedBy: userId,
-      source,
-      razorpayOrderId,
-      razorpayPaymentId,
-      clientRef,
-    });
-  } catch (e) {
-    if (e?.code === 11000) {
-      const existing = await Payment.findOne({
-        organization: org,
-        $or: [
-          { razorpayPaymentId: razorpayPaymentId ?? "\0" },
-          { clientRef: clientRef ?? "\0" },
-        ],
+  return withResourceLocks([`${org}:invoice:${invoice}`], () =>
+    withTransaction(async (session) => {
+      const iq = Invoice.findOne({ _id: invoice, organization: org });
+      if (session) iq.session(session);
+      const inv = await iq;
+      if (!inv) throw notFound("Invoice not found");
+      // A retry of something already recorded must succeed with the original, even if the invoice has since been settled.
+      const prior = await findPrior(org, {
+        invoice: inv._id,
+        clientRef,
+        razorpayPaymentId,
       });
-      if (existing)
+      if (prior)
         return {
-          payment: existing,
-          invoice: await recompute(inv._id),
+          payment: prior,
+          invoice: await recompute(inv._id, org, session),
           duplicate: true,
         };
-    }
-    throw e;
-  }
-  const updated = await recompute(inv._id);
-  // Concurrent manual payments could all have passed the balance check. Every racer applies the same rule:
-  // receipts are ranked by number, and a payment loses if the ones up to and including it exceed the invoice.
-  // (Undoing on "balance < 0" alone made every racer undo itself.)
-  if (source === "manual" && updated.balance < 0) {
-    const [upTo] = await Payment.aggregate([
-      { $match: { invoice: inv._id, number: { $lte: pay.number } } },
-      {
-        $group: {
-          _id: null,
-          net: {
-            $sum: { $subtract: ["$amount", { $ifNull: ["$refundedAmount", 0] }] },
+      if (inv.status === "void") throw conflict("This invoice is void");
+      if (!Number.isInteger(amount) || amount < 1)
+        throw badRequest("Amount must be positive");
+      if (source === "manual" && amount > inv.balance)
+        throw conflict(`Amount exceeds the outstanding balance (${inv.balance})`);
+      const seq = await nextSeq(org, "receipt");
+      let pay;
+      try {
+        const docs = await Payment.create(
+          [
+            {
+              organization: org,
+              number: `RCT-${String(seq).padStart(5, "0")}`,
+              invoice: inv._id,
+              passenger: inv.passenger,
+              amount,
+              method,
+              reference,
+              receivedAt: receivedAt ?? new Date(),
+              recordedBy: userId,
+              source,
+              razorpayOrderId,
+              razorpayPaymentId,
+              clientRef,
+            },
+          ],
+          session ? { session } : {},
+        );
+        pay = docs[0];
+      } catch (e) {
+        if (e?.code === 11000) {
+          const eq = Payment.findOne({
+            organization: org,
+            $or: [
+              { razorpayPaymentId: razorpayPaymentId ?? "\0" },
+              { clientRef: clientRef ?? "\0" },
+            ],
+          });
+          if (session) eq.session(session);
+          const existing = await eq;
+          if (existing)
+            return {
+              payment: existing,
+              invoice: await recompute(inv._id, org, session),
+              duplicate: true,
+            };
+        }
+        throw e;
+      }
+      const updated = await recompute(inv._id, org, session);
+      if (source === "manual" && updated.balance < 0) {
+        const agg = Payment.aggregate([
+          { $match: { organization: org, invoice: inv._id, number: { $lte: pay.number } } },
+          {
+            $group: {
+              _id: null,
+              net: {
+                $sum: { $subtract: ["$amount", { $ifNull: ["$refundedAmount", 0] }] },
+              },
+            },
           },
-        },
-      },
-    ]);
-    if ((upTo?.net ?? 0) > updated.total) {
-      await Payment.deleteOne({ _id: pay._id });
-      await recompute(inv._id);
-      throw conflict(
-        "The invoice was paid by someone else at the same moment; nothing was recorded",
-      );
-    }
-  }
-  return { payment: pay, invoice: updated, duplicate: false };
+        ]);
+        if (session) agg.session(session);
+        const [upTo] = await agg;
+        if ((upTo?.net ?? 0) > updated.total) {
+          await Payment.deleteOne({ _id: pay._id }, session ? { session } : {});
+          await recompute(inv._id, org, session);
+          throw conflict(
+            "The invoice was paid by someone else at the same moment; nothing was recorded",
+          );
+        }
+      }
+      return { payment: pay, invoice: updated, duplicate: false };
+    }),
+  );
 }
 
 export async function refundPayment(
   org,
   { payment, amount, reason, method, reference, userId },
 ) {
-  const pay = await Payment.findOne({ _id: payment, organization: org });
-  if (!pay) throw notFound("Payment not found");
-  const left = pay.amount - pay.refundedAmount;
-  if (amount > left)
-    throw conflict(`Only ${left} of this payment can still be refunded`);
-  // Guarded increment so two simultaneous refunds can't exceed the payment.
-  const upd = await Payment.findOneAndUpdate(
-    { _id: pay._id, refundedAmount: { $lte: pay.amount - amount } },
-    { $inc: { refundedAmount: amount } },
-    { new: true },
-  );
-  if (!upd)
-    throw conflict(
-      "This payment was refunded at the same moment; check the refund list",
+  return withResourceLocks([`${org}:payment:${payment}`], async () => {
+    const pay = await Payment.findOne({ _id: payment, organization: org });
+    if (!pay) throw notFound("Payment not found");
+    const left = pay.amount - pay.refundedAmount;
+    if (amount > left)
+      throw conflict(`Only ${left} of this payment can still be refunded`);
+
+    let gatewayStatus = "manual";
+    let gatewayRefundId;
+    if (pay.source === "razorpay" && pay.razorpayPaymentId) {
+      if (!razorpay.configured()) {
+        throw conflict("Online payment gateway is not configured to refund this Razorpay payment");
+      }
+    }
+
+    // Reserve refundedAmount atomically before calling the gateway so concurrent requests cannot double-refund.
+    const reserved = await Payment.findOneAndUpdate(
+      { _id: pay._id, organization: org, refundedAmount: { $lte: pay.amount - amount } },
+      { $inc: { refundedAmount: amount } },
+      { new: true },
     );
-  const refund = await Refund.create({
-    organization: org,
-    payment: pay._id,
-    invoice: pay.invoice,
-    amount,
-    reason,
-    method,
-    reference,
-    by: userId,
+    if (!reserved)
+      throw conflict(
+        "This payment was refunded at the same moment; check the refund list",
+      );
+
+    if (pay.source === "razorpay" && pay.razorpayPaymentId) {
+      try {
+        const gw = await razorpay.refundPayment(pay.razorpayPaymentId, {
+          amount,
+          notes: { reason },
+        });
+        gatewayRefundId = gw.id;
+        gatewayStatus = gw.status === "pending" ? "pending" : "processed";
+      } catch (e) {
+        await Payment.updateOne(
+          { _id: pay._id, organization: org },
+          { $inc: { refundedAmount: -amount } },
+        );
+        throw conflict(`Gateway refund failed: ${e.message}`);
+      }
+    }
+
+    return withTransaction(async (session) => {
+      const docs = await Refund.create(
+        [
+          {
+            organization: org,
+            payment: pay._id,
+            invoice: pay.invoice,
+            amount,
+            reason,
+            method: pay.source === "razorpay" ? "razorpay" : method,
+            reference: gatewayRefundId ?? reference,
+            gatewayStatus,
+            gatewayRefundId,
+            by: userId,
+          },
+        ],
+        session ? { session } : {},
+      );
+      return { refund: docs[0], invoice: await recompute(pay.invoice, org, session) };
+    });
   });
-  return { refund, invoice: await recompute(pay.invoice) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -421,6 +566,25 @@ export const razorpay = {
         `Razorpay error ${res.status}: ${j.error?.description ?? "lookup failed"}`,
       );
     return j.items ?? [];
+  },
+  async refundPayment(paymentId, { amount, notes }) {
+    const res = await fetchImpl(
+      `https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}/refund`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: this.auth(),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ amount, notes }),
+      },
+    );
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok)
+      throw new Error(
+        `Razorpay error ${res.status}: ${j.error?.description ?? "refund failed"}`,
+      );
+    return j;
   },
 };
 

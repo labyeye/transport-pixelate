@@ -1,6 +1,26 @@
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { FadeIn } from "@/components/motion/FadeIn";
-export function DataTable({ columns, rows, loading, meta, onPage, empty }) {
+
+export function DataTable({
+  columns,
+  rows,
+  loading,
+  meta,
+  onPage,
+  empty,
+  sortBy,
+  sortDir,
+  onSort,
+  selectedIds,
+  onToggleSelect,
+  onToggleAll,
+}) {
   if (loading) {
     return (
       <div className="rounded-lg overflow-hidden border-2 border-black bg-white">
@@ -14,20 +34,61 @@ export function DataTable({ columns, rows, loading, meta, onPage, empty }) {
     );
   }
   if (!rows.length) return <>{empty}</>;
+
+  const selectable = Boolean(selectedIds && onToggleSelect);
+  const allSelected =
+    selectable && rows.length > 0 && rows.every((r) => selectedIds.has(r._id));
+
   return (
     <FadeIn distance={8}>
       <div className="rounded-lg border-2 border-black bg-white overflow-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b-2 border-black bg-[#F0F6FF]">
-              {columns.map((c) => (
-                <th
-                  key={c.header}
-                  className="px-4 py-3 text-left text-xs font-bold text-black uppercase tracking-wider whitespace-nowrap"
-                >
-                  {c.header}
+              {selectable && (
+                <th className="w-10 px-3 py-3 text-left">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all rows"
+                    checked={allSelected}
+                    onChange={() => onToggleAll?.(rows)}
+                    className="w-4 h-4 accent-[#024BAB]"
+                  />
                 </th>
-              ))}
+              )}
+              {columns.map((c) => {
+                const canSort = Boolean(c.sortKey && onSort);
+                const active = canSort && sortBy === c.sortKey;
+                const Icon = !active
+                  ? ArrowUpDown
+                  : sortDir === "asc"
+                    ? ArrowUp
+                    : ArrowDown;
+                return (
+                  <th
+                    key={c.header}
+                    className="px-4 py-3 text-left text-xs font-bold text-black uppercase tracking-wider whitespace-nowrap"
+                  >
+                    {canSort ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSort(
+                            c.sortKey,
+                            active && sortDir === "asc" ? "desc" : "asc",
+                          )
+                        }
+                        className="inline-flex items-center gap-1 hover:text-[#024BAB]"
+                      >
+                        <span>{c.header}</span>
+                        <Icon className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      c.header
+                    )}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
@@ -36,6 +97,17 @@ export function DataTable({ columns, rows, loading, meta, onPage, empty }) {
                 key={r._id}
                 className={`border-b border-black/10 last:border-0 hover:bg-[#F0F6FF] transition-colors ${i % 2 ? "bg-gray-50/50" : ""}`}
               >
+                {selectable && (
+                  <td className="px-3 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select row ${i + 1}`}
+                      checked={selectedIds.has(r._id)}
+                      onChange={() => onToggleSelect(r._id)}
+                      className="w-4 h-4 accent-[#024BAB]"
+                    />
+                  </td>
+                )}
                 {columns.map((c) => (
                   <td
                     key={c.header}

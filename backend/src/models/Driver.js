@@ -43,12 +43,23 @@ const driverSchema = new Schema(
       ref: "Vehicle",
       default: null,
     },
+    assignSeq: { type: Number, default: 0 },
     archivedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
 driverSchema.index({ organization: 1, status: 1 });
 driverSchema.index({ organization: 1, phone: 1 });
+driverSchema.index(
+  { organization: 1, user: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      user: { $type: "objectId" },
+      archivedAt: null,
+    },
+  },
+);
 driverSchema.index(
   { organization: 1, "licence.number": 1 },
   {

@@ -267,7 +267,7 @@ function Events() {
                       ? { enabled: true, configured: true }
                       : data.channels.find((x) => x.key === c);
                   const usable =
-                    c === "in_app" || (ch.configured && ch.enabled);
+                    c === "in_app" || !!(ch?.configured && ch?.enabled);
                   return (
                     <td key={c} className="px-3 py-2">
                       <input

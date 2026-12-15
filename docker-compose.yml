@@ -1,16 +1,43 @@
-# Single-host deployment: MongoDB + API + web (nginx). Put TLS in front (Caddy/Traefik/cloud load balancer).
-#   cp backend/.env.example .env   # then edit secrets
+# Single-host deployment: MongoDB (authenticated single-node replica set) + API + web (nginx).
+# Put TLS in front (Caddy/Traefik/cloud load balancer).
+#   cp backend/.env.example .env   # then edit secrets + MONGO_ROOT_USER/PASS + MONGO_APP_USER/PASS
 #   docker compose up -d --build
 services:
   mongo:
     image: mongo:7
     restart: unless-stopped
-    volumes: [mongo-data:/data/db]
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all", "--auth", "--keyFile", "/data/replica/mongo.key"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-change-me-mongo-root}
+      MONGO_INITDB_DATABASE: nest-transport
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        mkdir -p /data/replica && \
+        if [ ! -f /data/replica/mongo.key ]; then openssl rand -base64 756 > /data/replica/mongo.key; chmod 400 /data/replica/mongo.key; chown mongodb:mongodb /data/replica/mongo.key; fi && \
+        exec docker-entrypoint.sh "$$@"
+    volumes:
+      - mongo-data:/data/db
+      - mongo-replica:/data/replica
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - -u
+        - ${MONGO_ROOT_USER:-root}
+        - -p
+        - ${MONGO_ROOT_PASSWORD:-change-me-mongo-root}
+        - --authenticationDatabase
+        - admin
+        - --eval
+        - "try { rs.status().ok } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}).ok }"
       interval: 10s
-      timeout: 5s
-      retries: 10
+      timeout: 10s
+      retries: 15
+      start_period: 15s
   api:
     build: ./backend
     restart: unless-stopped
@@ -18,7 +45,7 @@ services:
       mongo: { condition: service_healthy }
     env_file: .env
     environment:
-      MONGO_URI: mongodb://mongo:27017/nest-transport
+      MONGO_URI: mongodb://${MONGO_ROOT_USER:-root}:${MONGO_ROOT_PASSWORD:-change-me-mongo-root}@mongo:27017/nest-transport?authSource=admin&replicaSet=rs0
       NODE_ENV: production
       PORT: "5100"
     volumes: [uploads:/data/uploads]
@@ -29,4 +56,5 @@ services:
     ports: ["8080:80"]
 volumes:
   mongo-data:
+  mongo-replica:
   uploads:

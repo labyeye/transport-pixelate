@@ -357,42 +357,66 @@ async function driverDuty(ctx) {
 
 // ---------- route performance -------------------------------------------------------------
 async function routePerformance(ctx) {
-  const trips = await Trip.find(tripMatch(ctx))
-    .select(
-      "routeSnapshot.code routeSnapshot.name status scheduledDeparture actualStart history.to",
-    )
-    .lean();
-  const by = new Map();
-  for (const t of trips) {
-    const k = t.routeSnapshot.code;
-    const r = by.get(k) ?? {
-      route: k,
-      name: t.routeSnapshot.name,
-      trips: 0,
-      completed: 0,
-      cancelled: 0,
-      delayed: 0,
-      timed: 0,
-      onTime: 0,
-      lateMin: 0,
-    };
-    r.trips++;
-    if (t.status === "completed") r.completed++;
-    if (["cancelled", "aborted"].includes(t.status)) r.cancelled++;
-    const wasDelayed =
-      t.status === "delayed" || t.history?.some((h) => h.to === "delayed");
-    if (wasDelayed) r.delayed++;
-    if (t.status === "completed" && t.actualStart) {
-      r.timed++;
-      const late = (t.actualStart - t.scheduledDeparture) / 60000;
-      r.lateMin += Math.max(0, late);
-      if (!wasDelayed && late <= GRACE_MIN) r.onTime++;
-    }
-    by.set(k, r);
-  }
-  const rows = [...by.values()]
+  const wasDelayedExpr = {
+    $or: [
+      { $eq: ["$status", "delayed"] },
+      { $in: ["delayed", { $ifNull: ["$history.to", []] }] },
+    ],
+  };
+  const isCompletedTimedExpr = {
+    $and: [
+      { $eq: ["$status", "completed"] },
+      { $ne: ["$actualStart", null] },
+      { $ne: ["$scheduledDeparture", null] },
+    ],
+  };
+  const lateMinExpr = {
+    $max: [
+      0,
+      {
+        $divide: [
+          { $subtract: ["$actualStart", "$scheduledDeparture"] },
+          60000,
+        ],
+      },
+    ],
+  };
+  const raw = await Trip.aggregate([
+    { $match: tripMatch(ctx) },
+    {
+      $group: {
+        _id: "$routeSnapshot.code",
+        name: { $first: "$routeSnapshot.name" },
+        trips: { $sum: 1 },
+        completed: count("completed"),
+        cancelled: count(["cancelled", "aborted"]),
+        delayed: { $sum: { $cond: [wasDelayedExpr, 1, 0] } },
+        timed: { $sum: { $cond: [isCompletedTimedExpr, 1, 0] } },
+        onTime: {
+          $sum: {
+            $cond: [
+              {
+                $and: [
+                  isCompletedTimedExpr,
+                  { $not: [wasDelayedExpr] },
+                  { $lte: [lateMinExpr, GRACE_MIN] },
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        lateMin: {
+          $sum: { $cond: [isCompletedTimedExpr, lateMinExpr, 0] },
+        },
+      },
+    },
+    { $sort: { _id: 1 } },
+  ]);
+  const rows = raw
     .map((r) => ({
-      route: r.route,
+      route: r._id,
       name: r.name,
       trips: r.trips,
       completed: r.completed,

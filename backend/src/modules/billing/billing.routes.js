@@ -12,7 +12,8 @@ import { Passenger } from "../../models/Passenger.js";
 import { Route } from "../../models/Route.js";
 import { Organization } from "../../models/Organization.js";
 import { Subscription } from "../../models/Subscription.js";
-import { activateFromPending } from "../saas/subscription.service.js";
+import { SubscriptionOrder } from "../../models/SubscriptionOrder.js";
+import { activateFromPending, activateSubscriptionOrder } from "../saas/subscription.service.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { requireModule } from "../../middleware/requireModule.js";
 import { validate } from "../../middleware/validate.js";
@@ -65,6 +66,13 @@ r.post(
     if (!p?.id || !p.order_id)
       return res.json({ success: true, ignored: true });
     // Platform subscription orders share this webhook; activate from the stored order, never the payload.
+    const subOrder = await SubscriptionOrder.findOne({ orderId: p.order_id });
+    if (subOrder) {
+      if (p.amount === subOrder.amount) {
+        await activateSubscriptionOrder(subOrder.organization, p.order_id, p.id);
+      }
+      return res.json({ success: true });
+    }
     const planSub = await Subscription.findOne({
       "pending.orderId": p.order_id,
     });
@@ -140,6 +148,7 @@ const planBody = z
     name: z.string().trim().min(2).max(120),
     kind: z.enum(["route", "stop", "flat"]),
     route: id.optional(),
+    stopId: id.optional(),
     stopName: z.string().trim().min(1).max(120).optional(),
     amount: minor,
     frequency: z.enum(["monthly", "term", "one_time"]).default("monthly"),
@@ -149,21 +158,28 @@ const planBody = z
     message: "Route is required",
     path: ["route"],
   })
-  .refine((p) => p.kind !== "stop" || p.stopName, {
+  .refine((p) => p.kind !== "stop" || p.stopName || p.stopId, {
     message: "Stop is required",
     path: ["stopName"],
   });
 
 async function checkPlan(req, p) {
-  if (p.kind === "flat") return;
+  if (p.kind === "flat") return p;
   const route = await Route.findOne({
     _id: p.route,
     ...orgScope(req),
     archivedAt: null,
   });
   if (!route) throw notFound("Route not found");
-  if (p.kind === "stop" && !route.stops.some((s) => s.name === p.stopName))
-    throw conflict(`"${p.stopName}" is not a stop on ${route.code}`);
+  if (p.kind === "stop") {
+    const stop =
+      (p.stopId && route.stops.find((s) => String(s._id) === String(p.stopId))) ||
+      route.stops.find((s) => s.name === p.stopName);
+    if (!stop) throw conflict(`"${p.stopName ?? p.stopId}" is not a stop on ${route.code}`);
+    p.stopId = stop._id;
+    p.stopName = stop.name;
+  }
+  return p;
 }
 
 r.get(
@@ -428,11 +444,11 @@ r.get(
       .populate("lines.addedBy", "name")
       .lean();
     if (!inv) throw notFound("Invoice not found");
-    const payments = await Payment.find({ invoice: inv._id })
+    const payments = await Payment.find({ ...orgScope(req), invoice: inv._id })
       .populate("recordedBy", "name")
       .sort({ receivedAt: 1 })
       .lean();
-    const refunds = await Refund.find({ invoice: inv._id })
+    const refunds = await Refund.find({ ...orgScope(req), invoice: inv._id })
       .populate("by", "name")
       .sort({ createdAt: 1 })
       .lean();
@@ -484,6 +500,7 @@ r.post(
       throw conflict("Refund the payments before voiding this invoice");
     inv.status = "void";
     inv.generatedKey = undefined; // frees the period for a corrected invoice
+    inv.billedKeys = undefined;
     inv.voidReason = req.body.reason;
     inv.voidedAt = new Date();
     await inv.save();

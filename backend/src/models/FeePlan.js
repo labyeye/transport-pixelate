@@ -11,7 +11,8 @@ const feePlanSchema = new Schema(
     name: { type: String, required: true, trim: true },
     kind: { type: String, enum: ["route", "stop", "flat"], required: true },
     route: { type: Schema.Types.ObjectId, ref: "Route" }, // required for route and stop plans
-    stopName: String, // required for stop plans
+    stopId: { type: Schema.Types.ObjectId },
+    stopName: String, // display snapshot for stop plans
     amount: {
       type: Number,
       required: true,

@@ -1,27 +1,18 @@
-// Thin API client: attaches the access token and transparently refreshes it once on 401.
+// Unified API client (SEC-08 HttpOnly cookie refresh + FE-07 shared fetch helper with timeout & expiry).
 const BASE = import.meta.env.VITE_API_URL ?? "/api/v1";
-const RT_KEY = "nt_refresh";
+const DEFAULT_TIMEOUT_MS = 20_000;
 let accessToken = null;
 let onSessionExpired = () => {};
+
 export const tokens = {
   setAccess: (t) => (accessToken = t),
   getAccess: () => accessToken,
-  getRefresh: () => {
-    try {
-      return localStorage.getItem(RT_KEY);
-    } catch {
-      return null;
-    }
-  },
-  setRefresh: (t) => {
-    try {
-      t ? localStorage.setItem(RT_KEY, t) : localStorage.removeItem(RT_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-  },
+  // Refresh tokens live in an HttpOnly cookie on the server (SEC-08), never in localStorage.
+  getRefresh: () => null,
+  setRefresh: () => {},
   onExpired: (fn) => (onSessionExpired = fn),
 };
+
 export class ApiError extends Error {
   status;
   errors;
@@ -31,20 +22,28 @@ export class ApiError extends Error {
     this.errors = errors;
   }
 }
+
+const timeoutSignal = (ms) =>
+  typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(ms)
+    : undefined;
+
 let refreshing = null;
 async function refresh() {
-  const rt = tokens.getRefresh();
-  if (!rt) return false;
   refreshing ??= fetch(`${BASE}/auth/refresh`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ refreshToken: rt }),
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Requested-With": "fetch",
+    },
+    body: JSON.stringify({}),
+    signal: timeoutSignal(DEFAULT_TIMEOUT_MS),
   })
     .then(async (r) => {
       if (!r.ok) return false;
       const j = await r.json();
       accessToken = j.data.accessToken;
-      tokens.setRefresh(j.data.refreshToken);
       return true;
     })
     .catch(() => false)
@@ -53,6 +52,36 @@ async function refresh() {
     });
   return refreshing;
 }
+
+async function fetchWithAuth(url, buildInit, { skipAuthRefresh = false, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const exec = () => {
+    const init = buildInit();
+    return fetch(url, {
+      credentials: "include",
+      signal: timeoutSignal(timeoutMs),
+      ...init,
+      headers: {
+        "X-Requested-With": "fetch",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(init.headers ?? {}),
+      },
+    });
+  };
+  let res;
+  try {
+    res = await exec();
+  } catch (err) {
+    throw new ApiError(0, err?.name === "TimeoutError" ? "Request timed out" : "Network error");
+  }
+  if (res.status === 401 && !skipAuthRefresh && (await refresh())) {
+    res = await exec();
+  }
+  if (res.status === 401 && !skipAuthRefresh) {
+    onSessionExpired();
+  }
+  return res;
+}
+
 export async function api(path, opts = {}) {
   const qs = opts.query
     ? "?" +
@@ -62,21 +91,17 @@ export async function api(path, opts = {}) {
           .map(([k, v]) => [k, String(v)]),
       ).toString()
     : "";
-  const run = () =>
-    fetch(`${BASE}${path}${qs}`, {
+  const res = await fetchWithAuth(
+    `${BASE}${path}${qs}`,
+    () => ({
       method: opts.method ?? "GET",
-      headers: {
-        "Content-Type": "application/json",
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-      },
+      headers: { "Content-Type": "application/json" },
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    });
-  let res = await run();
-  if (res.status === 401 && !path.startsWith("/auth/") && (await refresh()))
-    res = await run();
+    }),
+    { skipAuthRefresh: path.startsWith("/auth/") },
+  );
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith("/auth/")) onSessionExpired();
     throw new ApiError(
       res.status,
       json.message ?? "Request failed",
@@ -91,16 +116,13 @@ export const put = (p, body) => api(p, { method: "PUT", body });
 export const patch = (p, body) => api(p, { method: "PATCH", body });
 export const del = (p) => api(p, { method: "DELETE" });
 
-// Multipart upload (FormData). The browser sets the multipart boundary, so no Content-Type header here.
+// Multipart upload (FormData). Browser sets boundary automatically.
 export async function upload(path, form, method = "POST") {
-  const run = () =>
-    fetch(`${BASE}${path}`, {
-      method,
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-      body: form,
-    });
-  let res = await run();
-  if (res.status === 401 && (await refresh())) res = await run();
+  const res = await fetchWithAuth(
+    `${BASE}${path}`,
+    () => ({ method, body: form }),
+    { timeoutMs: 60_000 },
+  );
   const json = await res.json().catch(() => ({}));
   if (!res.ok)
     throw new ApiError(
@@ -116,12 +138,11 @@ export async function openFile(
   path,
   { download = false, name = "document" } = {},
 ) {
-  const run = () =>
-    fetch(`${BASE}${path}${download ? "?download=1" : ""}`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
-  let res = await run();
-  if (res.status === 401 && (await refresh())) res = await run();
+  const res = await fetchWithAuth(
+    `${BASE}${path}${download ? "?download=1" : ""}`,
+    () => ({}),
+    { timeoutMs: 60_000 },
+  );
   if (!res.ok) throw new ApiError(res.status, "Could not open the file");
   const url = URL.createObjectURL(await res.blob());
   if (download) {
@@ -133,14 +154,9 @@ export async function openFile(
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-// Authenticated download of a generated file (e.g. a CSV). `path` may already include a query string.
+// Authenticated download of a generated file (e.g. a CSV).
 export async function downloadFile(path, filename) {
-  const run = () =>
-    fetch(`${BASE}${path}`, {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-    });
-  let res = await run();
-  if (res.status === 401 && (await refresh())) res = await run();
+  const res = await fetchWithAuth(`${BASE}${path}`, () => ({}), { timeoutMs: 60_000 });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
     throw new ApiError(res.status, j.message ?? "Download failed");

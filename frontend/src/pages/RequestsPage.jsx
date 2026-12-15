@@ -8,6 +8,7 @@ import { DataTable, EmptyState } from "@/components/common/DataTable";
 import { StatusBadge } from "@/components/common/StatusBadge";
 import { Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { AttachButton, Attachments } from "@/components/common/Attachments";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -109,32 +110,42 @@ const TYPES = {
   special_requirement: { label: "Special requirement", fields: [] },
 };
 
-const usePick = (key, path, params) =>
-  useQuery({
-    queryKey: [key, "pick"],
-    queryFn: async () => (await get(path, params)).data,
-  });
-
-function useLookups() {
-  const today = new Date().toLocaleDateString("en-CA");
-  const trips = usePick("trips", "/trips", { limit: 100, from: today });
-  const routes = usePick("routes", "/routes", { limit: 100 });
-  const vehicles = usePick("vehicles", "/vehicles", { limit: 100 });
-  const drivers = usePick("drivers", "/drivers", { limit: 100 });
-  const passengers = usePick("passengers", "/passengers", { limit: 100 });
-  return {
-    trips: trips.data ?? [],
-    routes: routes.data ?? [],
-    vehicles: vehicles.data ?? [],
-    drivers: (drivers.data ?? []).filter((d) => d.staffRole === "driver"),
-    passengers: passengers.data ?? [],
-  };
-}
+const PICKER_CONFIG = (today) => ({
+  trip: {
+    endpoint: "/trips",
+    params: { from: today },
+    getLabel: (t) =>
+      `${t.tripNumber} · ${t.scheduledDate} · ${t.routeSnapshot?.code ?? ""}`,
+    placeholder: "Search trip...",
+  },
+  route: {
+    endpoint: "/routes",
+    getLabel: (r) => `${r.code} · ${r.name}`,
+    placeholder: "Search route...",
+  },
+  vehicle: {
+    endpoint: "/vehicles",
+    getLabel: (x) => x.registrationNumber,
+    placeholder: "Search vehicle...",
+  },
+  driver: {
+    endpoint: "/drivers",
+    params: { staffRole: "driver" },
+    getLabel: (x) => x.name,
+    placeholder: "Search driver...",
+  },
+  passenger: {
+    endpoint: "/passengers",
+    getLabel: (x) => x.name,
+    placeholder: "Search passenger...",
+  },
+});
 
 function RequestForm({ onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const L = useLookups();
+  const [today] = useState(() => new Date().toLocaleDateString("en-CA"));
+  const [pickedRoute, setPickedRoute] = useState(null);
   const [type, setType] = useState("trip_cancellation");
   const [v, setV] = useState({});
   const [description, setDescription] = useState("");
@@ -142,8 +153,8 @@ function RequestForm({ onClose }) {
   const [error, setError] = useState("");
   const set = (k, val) => setV((p) => ({ ...p, [k]: val }));
   const cfg = TYPES[type];
-  const route = L.routes.find((r) => r._id === v.route);
-  const stops = route?.stops.filter((s) => s.active).map((s) => s.name) ?? [];
+  const stops =
+    pickedRoute?.stops?.filter((s) => s.active).map((s) => s.name) ?? [];
 
   const build = () => {
     const p = {};
@@ -186,18 +197,7 @@ function RequestForm({ onClose }) {
     },
     onError: (e) => setError(errMsg(e)),
   });
-  const picker = (kind) =>
-    ({
-      trip: L.trips.map((t) => [
-        t._id,
-        `${t.tripNumber} · ${t.scheduledDate} · ${t.routeSnapshot.code}`,
-      ]),
-      route: L.routes.map((r) => [r._id, `${r.code} · ${r.name}`]),
-      vehicle: L.vehicles.map((x) => [x._id, x.registrationNumber]),
-      driver: L.drivers.map((x) => [x._id, x.name]),
-      passenger: L.passengers.map((x) => [x._id, x.name]),
-      stop: stops.map((s) => [s, s]),
-    })[kind];
+  const asyncPickers = PICKER_CONFIG(today);
 
   return (
     <Modal title="New transport request" onClose={onClose} wide>
@@ -282,10 +282,23 @@ function RequestForm({ onClose }) {
                   </Field>
                 </div>
               );
-            const opts = picker(kind);
+            const asyncCfg = asyncPickers[kind];
             return (
               <Field key={k} label={label} required={!optional}>
-                {opts ? (
+                {asyncCfg ? (
+                  <AsyncSelect
+                    required={!optional}
+                    endpoint={asyncCfg.endpoint}
+                    params={asyncCfg.params}
+                    value={v[k] ?? ""}
+                    placeholder={optional ? "— None —" : asyncCfg.placeholder}
+                    getLabel={asyncCfg.getLabel}
+                    onChange={(val, item) => {
+                      set(k, val);
+                      if (kind === "route") setPickedRoute(item);
+                    }}
+                  />
+                ) : kind === "stop" ? (
                   <select
                     required={!optional}
                     className={inputCls}
@@ -295,9 +308,9 @@ function RequestForm({ onClose }) {
                     <option value="">
                       {optional ? "— None —" : "Select…"}
                     </option>
-                    {opts.map(([val, text]) => (
-                      <option key={val} value={val}>
-                        {text}
+                    {stops.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
                       </option>
                     ))}
                   </select>

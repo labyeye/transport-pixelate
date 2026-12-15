@@ -34,6 +34,7 @@ const sanitize = (u) => ({
   name: u.name,
   email: u.email,
   phone: u.phone,
+  phoneVerified: !!u.phoneVerified,
   role: u.role,
   status: u.status,
   lastLoginAt: u.lastLoginAt,
@@ -269,6 +270,7 @@ r.put(
   ah(async (req, res) => {
     const user = await User.findOne({ _id: req.params.id, ...orgScope(req) });
     if (!user) throw notFound("User not found");
+    assertCanManage(req.user, user.role);
     await Driver.updateMany(
       { ...orgScope(req), user: user._id },
       { user: null },

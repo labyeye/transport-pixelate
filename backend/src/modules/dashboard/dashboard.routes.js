@@ -28,27 +28,101 @@ r.get(
     const scope = { ...orgScope(req), archivedAt: null };
     const soon = new Date(Date.now() + 30 * 86400000);
     const now = new Date();
-    const tz = (
-      await Organization.findById(req.user.organization).select("timezone")
-    ).timezone;
+    const org = req.user.organization;
+    const orgDoc = await Organization.findById(org)
+      .select("timezone modules")
+      .lean();
+    const tz = orgDoc?.timezone ?? "UTC";
     const today = dateInZone(now, tz);
-    const [vehicleStatus, driverStatus, vehicles, drivers, tripStatus] =
-      await Promise.all([
-        Vehicle.aggregate([
-          { $match: scope },
-          { $group: { _id: "$status", n: { $sum: 1 } } },
-        ]),
-        Driver.aggregate([
-          { $match: scope },
-          { $group: { _id: "$status", n: { $sum: 1 } } },
-        ]),
-        Vehicle.find(scope).select("registrationNumber documents").lean(),
-        Driver.find(scope).select("name licence").lean(),
-        Trip.aggregate([
-          { $match: { ...orgScope(req), scheduledDate: today } },
-          { $group: { _id: "$status", n: { $sum: 1 } } },
-        ]),
-      ]);
+    const monthStart = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+    );
+    const weekAhead = new Date(Date.now() + 7 * 86400000);
+    const showCosts = !!(
+      orgDoc?.modules?.fuelExpenses && can(req.user.role, "expenses:read")
+    );
+    const sumOf = async (Model, match, field) =>
+      (
+        await Model.aggregate([
+          { $match: { organization: org, ...match } },
+          { $group: { _id: null, t: { $sum: field } } },
+        ])
+      )[0]?.t ?? 0;
+
+    const [
+      vehicleStatus,
+      driverStatus,
+      vehicles,
+      drivers,
+      tripStatus,
+      pendingRequests,
+      maintCounts,
+      fuelTotal,
+      expenseTotal,
+      maintCostTotal,
+      pendingExpenses,
+    ] = await Promise.all([
+      Vehicle.aggregate([
+        { $match: scope },
+        { $group: { _id: "$status", n: { $sum: 1 } } },
+      ]),
+      Driver.aggregate([
+        { $match: scope },
+        { $group: { _id: "$status", n: { $sum: 1 } } },
+      ]),
+      Vehicle.find({
+        ...scope,
+        $or: DOC_KEYS.map((k) => ({ [`documents.${k}.expiryDate`]: { $lte: soon } })),
+      })
+        .select("registrationNumber documents")
+        .lean(),
+      Driver.find({ ...scope, "licence.expiryDate": { $lte: soon } })
+        .select("name licence")
+        .lean(),
+      Trip.aggregate([
+        { $match: { ...orgScope(req), scheduledDate: today } },
+        { $group: { _id: "$status", n: { $sum: 1 } } },
+      ]),
+      can(req.user.role, "requests:review")
+        ? TransportRequest.countDocuments({
+            organization: org,
+            status: { $in: ["submitted", "under_review"] },
+          })
+        : Promise.resolve(null),
+      Maintenance.aggregate([
+        { $match: { organization: org } },
+        {
+          $facet: {
+            open: [
+              { $match: { status: { $in: ["reported", "scheduled", "in_progress"] } } },
+              { $count: "n" },
+            ],
+            inWorkshop: [{ $match: { status: "in_progress" } }, { $count: "n" }],
+            dueThisWeek: [
+              {
+                $match: {
+                  status: { $in: ["reported", "scheduled"] },
+                  scheduledDate: { $lte: weekAhead },
+                },
+              },
+              { $count: "n" },
+            ],
+          },
+        },
+      ]),
+      showCosts
+        ? sumOf(FuelLog, { filledAt: { $gte: monthStart } }, "$totalAmount")
+        : Promise.resolve(0),
+      showCosts
+        ? sumOf(Expense, { status: "approved", date: { $gte: monthStart } }, "$amount")
+        : Promise.resolve(0),
+      showCosts
+        ? sumOf(Maintenance, { status: "completed", serviceDate: { $gte: monthStart } }, "$cost")
+        : Promise.resolve(0),
+      showCosts
+        ? Expense.countDocuments({ organization: org, status: "pending" })
+        : Promise.resolve(0),
+    ]);
     const count = (rows, k) => rows.find((x) => x._id === k)?.n ?? 0;
     const sum = (rows) => rows.reduce((a, b) => a + b.n, 0);
     const expiries = [];
@@ -77,68 +151,23 @@ r.get(
         });
     }
     expiries.sort((a, b) => +a.expiryDate - +b.expiryDate);
-    const org = req.user.organization;
-    const requests = can(req.user.role, "requests:review")
+    const requests =
+      pendingRequests === null ? null : { pending: pendingRequests };
+    const mf = maintCounts[0] ?? {};
+    const maintenance = {
+      open: mf.open?.[0]?.n ?? 0,
+      inWorkshop: mf.inWorkshop?.[0]?.n ?? 0,
+      dueThisWeek: mf.dueThisWeek?.[0]?.n ?? 0,
+    };
+    const costs = showCosts
       ? {
-          pending: await TransportRequest.countDocuments({
-            organization: org,
-            status: { $in: ["submitted", "under_review"] },
-          }),
+          monthStart,
+          fuel: fuelTotal,
+          expenses: expenseTotal,
+          maintenance: maintCostTotal,
+          pendingExpenses,
         }
       : null;
-    const monthStart = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-    );
-    const weekAhead = new Date(Date.now() + 7 * 86400000);
-    const maintenance = {
-      open: await Maintenance.countDocuments({
-        organization: org,
-        status: { $in: ["reported", "scheduled", "in_progress"] },
-      }),
-      inWorkshop: await Maintenance.countDocuments({
-        organization: org,
-        status: "in_progress",
-      }),
-      dueThisWeek: await Maintenance.countDocuments({
-        organization: org,
-        status: { $in: ["reported", "scheduled"] },
-        scheduledDate: { $lte: weekAhead },
-      }),
-    };
-    // Cost figures are sensitive and optional: only for roles that can read expenses.
-    let costs = null;
-    const orgDoc = await Organization.findById(org).select("modules");
-    if (orgDoc?.modules?.fuelExpenses && can(req.user.role, "expenses:read")) {
-      const sumOf = async (Model, match, field) =>
-        (
-          await Model.aggregate([
-            { $match: { organization: org, ...match } },
-            { $group: { _id: null, t: { $sum: field } } },
-          ])
-        )[0]?.t ?? 0;
-      costs = {
-        monthStart,
-        fuel: await sumOf(
-          FuelLog,
-          { filledAt: { $gte: monthStart } },
-          "$totalAmount",
-        ),
-        expenses: await sumOf(
-          Expense,
-          { status: "approved", date: { $gte: monthStart } },
-          "$amount",
-        ),
-        maintenance: await sumOf(
-          Maintenance,
-          { status: "completed", serviceDate: { $gte: monthStart } },
-          "$cost",
-        ),
-        pendingExpenses: await Expense.countDocuments({
-          organization: org,
-          status: "pending",
-        }),
-      };
-    }
     res.json({
       success: true,
       data: {

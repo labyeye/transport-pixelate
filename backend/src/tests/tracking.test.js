@@ -228,11 +228,16 @@ describe("driver phone tracking", () => {
     const route = await w.post("/api/v1/routes", {
       name: "Route One",
       code: "R1",
+      operatingDays: [0, 1, 2, 3, 4, 5, 6],
       stops: [
         { name: "A", lat: 1, lng: 1 },
         { name: "B", lat: 2, lng: 2 },
       ],
     });
+    await request(app)
+      .patch(`/api/v1/routes/${route._id}/active`)
+      .set(auth(w.t))
+      .send({ active: true });
     const driver = await w.post("/api/v1/drivers", {
       name: "Dev Driver",
       phone: "9876543210",

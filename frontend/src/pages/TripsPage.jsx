@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarDays,
@@ -16,7 +16,6 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import {
   PageHeader,
   PrimaryButton,
-  SecondaryButton,
 } from "@/components/common/PageHeader";
 import { FilterSelect } from "@/components/common/SearchInput";
 import { DataTable, EmptyState } from "@/components/common/DataTable";
@@ -24,6 +23,7 @@ import { StatusBadge, TRIP_STATUS } from "@/components/common/StatusBadge";
 import { EventTimeline, Manifest } from "@/components/common/TripLive";
 import { Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { get, patch, post, put, del } from "@/services/api";
@@ -36,14 +36,21 @@ const addDays = (ymd, n) =>
   new Date(new Date(`${ymd}T00:00:00Z`).getTime() + n * 86400000)
     .toISOString()
     .slice(0, 10);
-const fmtTime = (iso) =>
-  new Date(iso).toLocaleTimeString("en-IN", {
+const fmtTime = (iso, timeZone) =>
+  new Date(iso).toLocaleTimeString("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+    ...(timeZone ? { timeZone } : {}),
   });
 const mins = (a, b) => Math.round((new Date(b) - new Date(a)) / 60000);
-const hhmm = (iso) => fmtTime(iso);
+const hhmm = (iso, timeZone) => {
+  try {
+    return fmtTime(iso, timeZone);
+  } catch {
+    return fmtTime(iso);
+  }
+};
 
 // Next legal actions per status; server enforces the same state machine.
 const ACTIONS = {
@@ -68,26 +75,6 @@ const ACTIONS = {
   ],
 };
 
-function useLookups() {
-  const routes = useQuery({
-    queryKey: ["routes", "pick"],
-    queryFn: async () => (await get("/routes", { limit: 100 })).data,
-  });
-  const vehicles = useQuery({
-    queryKey: ["vehicles", "pick"],
-    queryFn: async () => (await get("/vehicles", { limit: 100 })).data,
-  });
-  const drivers = useQuery({
-    queryKey: ["drivers", "pick"],
-    queryFn: async () => (await get("/drivers", { limit: 100 })).data,
-  });
-  return {
-    routes: routes.data ?? [],
-    vehicles: vehicles.data ?? [],
-    drivers: drivers.data ?? [],
-  };
-}
-
 function Select({ value, onChange, children, label }) {
   return (
     <select
@@ -104,12 +91,16 @@ function Select({ value, onChange, children, label }) {
 function TripForm({ trip, onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { routes, vehicles, drivers } = useLookups();
+  const org = useQuery({
+    queryKey: ["org-settings"],
+    queryFn: async () => (await get("/settings/organization")).data,
+  });
+  const tz = org.data?.timezone;
   const [f, setF] = useState({
     route: trip?.route ?? "",
     tripType: trip?.tripType ?? "morning",
     scheduledDate: trip?.scheduledDate ?? today(),
-    departureTime: trip ? hhmm(trip.scheduledDeparture) : "07:00",
+    departureTime: trip ? hhmm(trip.scheduledDeparture, tz) : "07:00",
     durationMin: trip
       ? mins(trip.scheduledDeparture, trip.expectedArrival)
       : 60,
@@ -118,6 +109,14 @@ function TripForm({ trip, onClose }) {
     attendant: trip?.attendant?._id ?? "",
     notes: trip?.notes ?? "",
   });
+  useEffect(() => {
+    if (trip?.scheduledDeparture && tz) {
+      setF((prev) => ({
+        ...prev,
+        departureTime: hhmm(trip.scheduledDeparture, tz),
+      }));
+    }
+  }, [trip?.scheduledDeparture, tz]);
   const [error, setError] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const save = useMutation({
@@ -143,8 +142,6 @@ function TripForm({ trip, onClose }) {
     },
     onError: (e) => setError(errMsg(e)),
   });
-  const staff = drivers.filter((d) => d.staffRole === "driver");
-  const attendants = drivers.filter((d) => d.staffRole === "attendant");
   return (
     <Modal
       title={trip ? `Edit ${trip.tripNumber}` : "New trip"}
@@ -169,22 +166,22 @@ function TripForm({ trip, onClose }) {
         )}
         <div className="grid sm:grid-cols-3 gap-3">
           <Field label="Route" required>
-            <Select label="Route" value={f.route} onChange={set("route")}>
-              {trip ? (
+            {trip ? (
+              <Select label="Route" value={f.route} onChange={set("route")}>
                 <option value={f.route}>
                   {trip.routeSnapshot?.code} · {trip.routeSnapshot?.name}
                 </option>
-              ) : (
-                <>
-                  <option value="">Select route…</option>
-                  {routes.map((r) => (
-                    <option key={r._id} value={r._id}>
-                      {r.code} · {r.name}
-                    </option>
-                  ))}
-                </>
-              )}
-            </Select>
+              </Select>
+            ) : (
+              <AsyncSelect
+                required
+                endpoint="/routes"
+                value={f.route}
+                placeholder="Search route..."
+                getLabel={(r) => `${r.code} · ${r.name}`}
+                onChange={(val) => setF((p) => ({ ...p, route: val }))}
+              />
+            )}
           </Field>
           <Field label="Type">
             <Select label="Type" value={f.tripType} onChange={set("tripType")}>
@@ -231,38 +228,41 @@ function TripForm({ trip, onClose }) {
             />
           </Field>
           <Field label="Vehicle">
-            <Select label="Vehicle" value={f.vehicle} onChange={set("vehicle")}>
-              <option value="">— Unassigned —</option>
-              {vehicles.map((v) => (
-                <option key={v._id} value={v._id}>
-                  {v.registrationNumber} ({v.status.replace("_", " ")})
-                </option>
-              ))}
-            </Select>
+            <AsyncSelect
+              endpoint="/vehicles"
+              value={f.vehicle}
+              initialLabel={trip?.vehicle?.registrationNumber ?? ""}
+              placeholder="— Unassigned —"
+              clearLabel="— Unassigned —"
+              getLabel={(v) =>
+                `${v.registrationNumber} (${v.status.replace("_", " ")})`
+              }
+              onChange={(val) => setF((p) => ({ ...p, vehicle: val }))}
+            />
           </Field>
           <Field label="Driver">
-            <Select label="Driver" value={f.driver} onChange={set("driver")}>
-              <option value="">— Unassigned —</option>
-              {staff.map((d) => (
-                <option key={d._id} value={d._id}>
-                  {d.name} ({d.status.replace("_", " ")})
-                </option>
-              ))}
-            </Select>
+            <AsyncSelect
+              endpoint="/drivers"
+              params={{ staffRole: "driver" }}
+              value={f.driver}
+              initialLabel={trip?.driver?.name ?? ""}
+              placeholder="— Unassigned —"
+              clearLabel="— Unassigned —"
+              getLabel={(d) => `${d.name} (${d.status.replace("_", " ")})`}
+              onChange={(val) => setF((p) => ({ ...p, driver: val }))}
+            />
           </Field>
           <Field label="Attendant">
-            <Select
-              label="Attendant"
+            <AsyncSelect
+              endpoint="/drivers"
+              params={{ staffRole: "attendant" }}
               value={f.attendant}
-              onChange={set("attendant")}
-            >
-              <option value="">— None —</option>
-              {attendants.map((d) => (
-                <option key={d._id} value={d._id}>
-                  {d.name}
-                </option>
-              ))}
-            </Select>
+              initialLabel={trip?.attendant?.name ?? ""}
+              placeholder="— None —"
+              clearLabel="— None —"
+              getLabel={(d) => d.name}
+              onChange={(val) => setF((p) => ({ ...p, attendant: val }))}
+            />
           </Field>
         </div>
         <p className="text-xs text-muted-foreground font-medium">
@@ -292,24 +292,43 @@ function ReasonDialog({ trip, action, onClose }) {
   const [reason, setReason] = useState("");
   const [km, setKm] = useState("");
   const [error, setError] = useState("");
+  const [onBoard, setOnBoard] = useState([]);
+  const [resolutions, setResolutions] = useState({});
   const m = useMutation({
     mutationFn: () =>
       post(`/trips/${trip._id}/transition`, {
         to: action.to,
         reason: reason || undefined,
         actualDistanceKm: km || undefined,
+        ...(onBoard.length
+          ? {
+              resolutions: onBoard.map((p) => ({
+                passenger: p._id,
+                status: resolutions[p._id] || "dropped",
+              })),
+            }
+          : {}),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["trips"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       qc.invalidateQueries({ queryKey: ["vehicles"] });
+      qc.invalidateQueries({ queryKey: ["manifest", trip._id] });
       toast({
         title: `${trip.tripNumber}: ${action.label}`,
         variant: "success",
       });
       onClose();
     },
-    onError: (e) => setError(errMsg(e)),
+    onError: (e) => {
+      setError(errMsg(e));
+      if (e?.errors?.code === "PASSENGERS_ON_BOARD" && e.errors.passengers?.length) {
+        setOnBoard(e.errors.passengers);
+        const init = {};
+        for (const p of e.errors.passengers) init[p._id] = "dropped";
+        setResolutions(init);
+      }
+    },
   });
   return (
     <Modal title={`${action.label} · ${trip.tripNumber}`} onClose={onClose}>
@@ -319,6 +338,31 @@ function ReasonDialog({ trip, action, onClose }) {
           className="border-2 border-[#EF4444] bg-red-50 p-2.5 text-sm font-semibold text-red-700 mb-3"
         >
           {error}
+        </div>
+      )}
+      {onBoard.length > 0 && (
+        <div className="border-2 border-black bg-[#FBBF24]/20 p-3 mb-3 space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wider">
+            Resolve passengers still recorded on board
+          </p>
+          <ul className="space-y-1.5">
+            {onBoard.map((p) => (
+              <li key={p._id} className="flex items-center justify-between gap-2 text-sm">
+                <span className="font-semibold">{p.name}</span>
+                <select
+                  aria-label={`Status for ${p.name}`}
+                  value={resolutions[p._id] || "dropped"}
+                  onChange={(e) =>
+                    setResolutions((r) => ({ ...r, [p._id]: e.target.value }))
+                  }
+                  className="border-2 border-black bg-white px-2 py-1 text-xs font-bold"
+                >
+                  <option value="dropped">Mark Dropped Off</option>
+                  <option value="missing">Mark Missing</option>
+                </select>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
       {action.reason && (
@@ -369,7 +413,6 @@ function ReasonDialog({ trip, action, onClose }) {
 function ReplaceDialog({ trip, onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { vehicles, drivers } = useLookups();
   const [f, setF] = useState({ vehicle: "", driver: "", reason: "" });
   const [error, setError] = useState("");
   const m = useMutation({
@@ -400,34 +443,25 @@ function ReplaceDialog({ trip, onClose }) {
         <Field
           label={`New vehicle (now ${trip.vehicle?.registrationNumber ?? "none"})`}
         >
-          <Select
-            label="New vehicle"
+          <AsyncSelect
+            endpoint="/vehicles"
             value={f.vehicle}
-            onChange={(e) => setF({ ...f, vehicle: e.target.value })}
-          >
-            <option value="">Keep current</option>
-            {vehicles.map((v) => (
-              <option key={v._id} value={v._id}>
-                {v.registrationNumber}
-              </option>
-            ))}
-          </Select>
+            placeholder="Keep current"
+            clearLabel="Keep current"
+            getLabel={(v) => v.registrationNumber}
+            onChange={(val) => setF({ ...f, vehicle: val })}
+          />
         </Field>
         <Field label={`New driver (now ${trip.driver?.name ?? "none"})`}>
-          <Select
-            label="New driver"
+          <AsyncSelect
+            endpoint="/drivers"
+            params={{ staffRole: "driver" }}
             value={f.driver}
-            onChange={(e) => setF({ ...f, driver: e.target.value })}
-          >
-            <option value="">Keep current</option>
-            {drivers
-              .filter((d) => d.staffRole === "driver")
-              .map((d) => (
-                <option key={d._id} value={d._id}>
-                  {d.name}
-                </option>
-              ))}
-          </Select>
+            placeholder="Keep current"
+            clearLabel="Keep current"
+            getLabel={(d) => d.name}
+            onChange={(val) => setF({ ...f, driver: val })}
+          />
         </Field>
         <Field label="Reason" required>
           <input
@@ -599,7 +633,6 @@ function WeekView({ start, trips, onOpen }) {
 function ScheduleForm({ onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const { routes, vehicles, drivers } = useLookups();
   const [f, setF] = useState({
     name: "",
     route: "",
@@ -659,14 +692,14 @@ function ScheduleForm({ onClose }) {
             />
           </Field>
           <Field label="Route" required>
-            <Select label="Route" value={f.route} onChange={set("route")}>
-              <option value="">Select route…</option>
-              {routes.map((r) => (
-                <option key={r._id} value={r._id}>
-                  {r.code} · {r.name}
-                </option>
-              ))}
-            </Select>
+            <AsyncSelect
+              required
+              endpoint="/routes"
+              value={f.route}
+              placeholder="Search route..."
+              getLabel={(r) => `${r.code} · ${r.name}`}
+              onChange={(val) => setF((p) => ({ ...p, route: val }))}
+            />
           </Field>
           <Field label="Type">
             <Select label="Type" value={f.tripType} onChange={set("tripType")}>
@@ -714,26 +747,25 @@ function ScheduleForm({ onClose }) {
             />
           </Field>
           <Field label="Vehicle">
-            <Select label="Vehicle" value={f.vehicle} onChange={set("vehicle")}>
-              <option value="">— None —</option>
-              {vehicles.map((v) => (
-                <option key={v._id} value={v._id}>
-                  {v.registrationNumber}
-                </option>
-              ))}
-            </Select>
+            <AsyncSelect
+              endpoint="/vehicles"
+              value={f.vehicle}
+              placeholder="— None —"
+              clearLabel="— None —"
+              getLabel={(v) => v.registrationNumber}
+              onChange={(val) => setF((p) => ({ ...p, vehicle: val }))}
+            />
           </Field>
           <Field label="Driver">
-            <Select label="Driver" value={f.driver} onChange={set("driver")}>
-              <option value="">— None —</option>
-              {drivers
-                .filter((d) => d.staffRole === "driver")
-                .map((d) => (
-                  <option key={d._id} value={d._id}>
-                    {d.name}
-                  </option>
-                ))}
-            </Select>
+            <AsyncSelect
+              endpoint="/drivers"
+              params={{ staffRole: "driver" }}
+              value={f.driver}
+              placeholder="— None —"
+              clearLabel="— None —"
+              getLabel={(d) => d.name}
+              onChange={(val) => setF((p) => ({ ...p, driver: val }))}
+            />
           </Field>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -973,7 +1005,6 @@ export default function TripsPage() {
   const [action, setAction] = useState(null);
   const [replace, setReplace] = useState(null);
   const [detail, setDetail] = useState(null);
-  const { routes } = useLookups();
 
   const query =
     view === "week"
@@ -1085,17 +1116,17 @@ export default function TripsPage() {
                 label: m.label,
               }))}
             />
-            <FilterSelect
+            <AsyncSelect
+              endpoint="/routes"
               value={route}
+              placeholder="All Routes"
+              clearLabel="All Routes"
+              getLabel={(r) => `${r.code} · ${r.name}`}
+              className="min-w-48"
               onChange={(s) => {
                 setRoute(s);
                 setPage(1);
               }}
-              all="All Routes"
-              options={routes.map((r) => ({
-                value: r._id,
-                label: `${r.code} · ${r.name}`,
-              }))}
             />
             {view === "table" && date && (
               <button

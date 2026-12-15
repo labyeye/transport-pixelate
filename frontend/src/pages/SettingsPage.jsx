@@ -34,7 +34,6 @@ const MODULES = [
   ["fuelExpenses", "Fuel & expenses"],
   ["passengerManifest", "Passenger manifests"],
   ["billing", "Transport fees & billing"],
-  ["parentAccess", "Parent access (not built yet)"],
 ];
 
 function ErrorBox({ children }) {

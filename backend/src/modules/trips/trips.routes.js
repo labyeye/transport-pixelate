@@ -8,22 +8,19 @@ import {
 import { Router } from "express";
 import { z } from "zod";
 import { Trip, TRIP_STATUSES } from "../../models/Trip.js";
-import { Vehicle } from "../../models/Vehicle.js";
-import { Driver } from "../../models/Driver.js";
 import { Organization } from "../../models/Organization.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import { ah } from "../../utils/asyncHandler.js";
-import { badRequest, conflict, notFound } from "../../utils/errors.js";
+import { badRequest, notFound } from "../../utils/errors.js";
 import { meta, pageQuery } from "../../utils/pagination.js";
 import { audit } from "../../models/AuditLog.js";
-import { zonedToUtc } from "../../utils/time.js";
+import { dateInZone, zonedToUtc } from "../../utils/time.js";
 import {
-  EDITABLE,
   applyTransition,
-  assertResources,
   createTrip,
-  releaseResources,
+  replaceTripResources,
+  updateTripAssignment,
 } from "./trip.service.js";
 
 const r = Router();
@@ -44,6 +41,9 @@ const tripBody = z.object({
   driver: id.nullable().optional(),
   attendant: id.nullable().optional(),
   notes: z.string().max(1000).optional(),
+  overrideEligibility: z.boolean().optional(),
+  overrideReason: z.string().trim().max(300).optional(),
+  allowBackfill: z.boolean().optional(),
 });
 
 const orgTz = async (req) =>
@@ -108,11 +108,18 @@ r.post(
   validate(tripBody),
   ah(async (req, res) => {
     const b = req.body;
-    const { start, end } = window(b, await orgTz(req));
+    const tz = await orgTz(req);
+    const today = dateInZone(new Date(), tz);
+    if (b.scheduledDate < today && !(b.allowBackfill && ["owner", "admin"].includes(req.user.role))) {
+      throw badRequest("Cannot schedule a trip on a past date");
+    }
+    const { start, end } = window(b, tz);
     const trip = await createTrip(req.user.organization, req.user._id, {
       ...b,
       scheduledDeparture: start,
       expectedArrival: end,
+      actorRole: req.user.role,
+      req,
     });
     await recordSystemEvent(trip, "trip_created", { actor: req.user._id });
     if (trip.driver)
@@ -153,54 +160,46 @@ r.put(
   validate(tripBody.omit({ route: true })),
   ah(async (req, res) => {
     const b = req.body;
-    const trip = await Trip.findOne({ _id: req.params.id, ...orgScope(req) });
-    if (!trip) throw notFound("Trip not found");
-    if (!EDITABLE.includes(trip.status))
-      throw conflict(`A ${trip.status.replace("_", " ")} trip can't be edited`);
-    const { start, end } = window(b, await orgTz(req));
-    await assertResources(req.user.organization, {
-      vehicle: b.vehicle,
-      driver: b.driver,
-      attendant: b.attendant,
-      start,
-      end,
-      excludeId: trip._id,
-    });
-    const prevDriver = String(trip.driver ?? "");
-    const rescheduled =
-      +start !== +trip.scheduledDeparture || +end !== +trip.expectedArrival;
-    Object.assign(trip, {
-      tripType: b.tripType,
-      scheduledDate: b.scheduledDate,
-      scheduledDeparture: start,
-      expectedArrival: end,
-      vehicle: b.vehicle ?? null,
-      driver: b.driver ?? null,
-      attendant: b.attendant ?? null,
-      notes: b.notes,
-    });
-    const complete = trip.vehicle && trip.driver;
-    const prev = trip.status;
-    if (prev === "scheduled" && complete) trip.status = "assigned";
-    if ((prev === "assigned" || prev === "ready") && !complete)
-      trip.status = "scheduled";
-    trip.history.push({
-      by: req.user._id,
-      action: rescheduled ? "rescheduled" : "updated",
-      from: prev,
-      to: trip.status,
-    });
-    await trip.save();
+    const tz = await orgTz(req);
+    const today = dateInZone(new Date(), tz);
+    if (b.scheduledDate < today && !(b.allowBackfill && ["owner", "admin"].includes(req.user.role))) {
+      throw badRequest("Cannot reschedule a trip to a past date");
+    }
+    const { start, end } = window(b, tz);
+    const { trip, prevDriver } = await updateTripAssignment(
+      req.user.organization,
+      req.params.id,
+      req.user._id,
+      b,
+      {
+        start,
+        end,
+        overrideEligibility: b.overrideEligibility,
+        overrideReason: b.overrideReason,
+        actorRole: req.user.role,
+        req,
+      },
+    );
     if (trip.driver && String(trip.driver) !== prevDriver) tripAssigned(trip);
     await audit(req, "trip.update", "Trip", trip.id);
     res.json({ success: true, data: trip });
   }),
 );
 
+const resolutionItem = z.object({
+  passenger: id,
+  status: z.enum(["dropped", "missing"]),
+  stopSequence: z.coerce.number().int().min(1).optional(),
+  notes: z.string().trim().max(300).optional(),
+});
 const transitionBody = z.object({
   to: z.enum(TRIP_STATUSES),
   reason: z.string().trim().max(500).optional(),
   actualDistanceKm: z.coerce.number().min(0).optional(),
+  resolutions: z.array(resolutionItem).optional(),
+  overrideEligibility: z.boolean().optional(),
+  overrideReason: z.string().trim().max(300).optional(),
+  allowBackfill: z.boolean().optional(),
 });
 const NEEDS_REASON = ["cancelled", "aborted", "delayed"];
 
@@ -209,7 +208,14 @@ r.post(
   requirePermission("trips:dispatch"),
   validate(transitionBody),
   ah(async (req, res) => {
-    const { to, reason, actualDistanceKm } = req.body;
+    const {
+      to,
+      reason,
+      actualDistanceKm,
+      resolutions,
+      overrideEligibility,
+      overrideReason,
+    } = req.body;
     const trip = await Trip.findOne({ _id: req.params.id, ...orgScope(req) });
     if (!trip) throw notFound("Trip not found");
     const from = trip.status;
@@ -217,6 +223,11 @@ r.post(
       reason,
       actualDistanceKm,
       actor: req.user._id,
+      actorRole: req.user.role,
+      req,
+      overrideEligibility,
+      overrideReason,
+      resolutions,
     });
     await audit(req, "trip.transition", "Trip", trip.id, { from, to });
     res.json({ success: true, data: trip });
@@ -229,6 +240,9 @@ const replaceBody = z.object({
   driver: id.optional(),
   attendant: id.optional(),
   reason: z.string().trim().min(3).max(500),
+  overrideEligibility: z.boolean().optional(),
+  overrideReason: z.string().trim().max(300).optional(),
+  allowBackfill: z.boolean().optional(),
 });
 r.post(
   "/:id/replace",
@@ -239,54 +253,7 @@ r.post(
     const b = req.body;
     if (!b.vehicle && !b.driver && !b.attendant)
       throw badRequest("Choose something to replace");
-    const trip = await Trip.findOne({ _id: req.params.id, ...orgScope(req) });
-    if (!trip) throw notFound("Trip not found");
-    if (
-      !["scheduled", "assigned", "ready", "in_progress", "delayed"].includes(
-        trip.status,
-      )
-    )
-      throw conflict("This trip can no longer be changed");
-    const live = ["in_progress", "delayed"].includes(trip.status);
-    const next = {
-      vehicle: b.vehicle ?? trip.vehicle,
-      driver: b.driver ?? trip.driver,
-      attendant: b.attendant ?? trip.attendant,
-    };
-    const { v, d } = await assertResources(org, {
-      ...next,
-      start: trip.scheduledDeparture,
-      end: trip.expectedArrival,
-      excludeId: trip._id,
-    });
-    if (live) {
-      if (b.vehicle && v.status === "on_trip")
-        throw conflict("Replacement vehicle is on another trip");
-      if (b.driver && d.status === "on_duty")
-        throw conflict("Replacement driver is on another trip");
-      if (b.vehicle) {
-        await releaseVehicleOnly(org, trip.vehicle);
-        v.status = "on_trip";
-        await v.save();
-      }
-      if (b.driver) {
-        await Driver.updateOne(
-          { _id: trip.driver, organization: org, status: "on_duty" },
-          { status: "active" },
-        );
-        d.status = "on_duty";
-        await d.save();
-      }
-    }
-    Object.assign(trip, next);
-    trip.history.push({
-      by: req.user._id,
-      action: "replaced",
-      from: trip.status,
-      to: trip.status,
-      note: b.reason,
-    });
-    await trip.save();
+    const trip = await replaceTripResources(org, req.params.id, req.user._id, b, req);
     if (b.vehicle)
       await recordSystemEvent(trip, "vehicle_assigned", {
         actor: req.user._id,
@@ -302,13 +269,5 @@ r.post(
     res.json({ success: true, data: trip });
   }),
 );
-
-async function releaseVehicleOnly(org, vehicleId) {
-  const v = await Vehicle.findOne({ _id: vehicleId, organization: org });
-  if (v && v.status === "on_trip") {
-    v.status = v.assignedDriver ? "assigned" : "available";
-    await v.save();
-  }
-}
 
 export default r;

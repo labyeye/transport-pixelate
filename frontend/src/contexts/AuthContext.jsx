@@ -18,27 +18,26 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     tokens.onExpired(() => {
       tokens.setAccess(null);
-      tokens.setRefresh(null);
       setUser(null);
     });
-    const rt = tokens.getRefresh();
-    if (!rt) {
-      setLoading(false);
-      return;
-    }
-    // Restore the session from the refresh token.
-    api("/auth/refresh", { method: "POST", body: { refreshToken: rt } })
+    // Restore the session from the HttpOnly refresh cookie (SEC-08).
+    api("/auth/refresh", { method: "POST", body: {} })
       .then(async (r) => {
         tokens.setAccess(r.data.accessToken);
-        tokens.setRefresh(r.data.refreshToken);
         setUser((await get("/auth/me")).data);
       })
-      .catch(() => tokens.setRefresh(null))
+      .catch(() => {})
       .finally(() => setLoading(false));
   }, []);
-  const login = useCallback(
-    async (email, password) =>
-      accept((await post("/auth/login", { email, password })).data),
+  const login = useCallback(async (email, password) => {
+    const d = (await post("/auth/login", { email, password })).data;
+    if (d?.requires2FA) return d;
+    accept(d);
+    return undefined;
+  }, []);
+  const loginWith2FA = useCallback(
+    async (tempToken, code) =>
+      accept((await post("/auth/2fa/verify", { tempToken, code })).data),
     [],
   );
   const register = useCallback(
@@ -59,7 +58,7 @@ export function AuthProvider({ children }) {
   }, []);
   const can = useCallback((p) => !!user?.permissions.includes(p), [user]);
   return (
-    <Ctx.Provider value={{ user, loading, login, register, updateUser, logout, can }}>
+    <Ctx.Provider value={{ user, loading, login, loginWith2FA, register, updateUser, logout, can }}>
       {children}
     </Ctx.Provider>
   );

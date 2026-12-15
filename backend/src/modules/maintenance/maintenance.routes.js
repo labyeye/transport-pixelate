@@ -28,30 +28,32 @@ const TRANSITIONS = {
 };
 const TERMINAL = ["completed", "cancelled"];
 
-const body = z.object({
+const partItemSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  quantity: z.coerce.number().min(0).default(1),
+  cost: z.coerce.number().min(0).default(0),
+});
+const maintenanceFields = {
   vehicle: id,
   type: z.enum(MAINT_TYPES),
   issue: z.string().trim().min(3).max(200),
   description: z.string().max(2000).optional(),
-  priority: z.enum(["low", "medium", "high", "critical"]).default("medium"),
+  priority: z.enum(["low", "medium", "high", "critical"]),
   scheduledDate: z.coerce.date().optional(),
   odometer: z.coerce.number().min(0).optional(),
   workshop: z.string().trim().max(120).optional(),
-  parts: z
-    .array(
-      z.object({
-        name: z.string().trim().min(1).max(80),
-        quantity: z.coerce.number().min(0).default(1),
-        cost: z.coerce.number().min(0).default(0),
-      }),
-    )
-    .max(50)
-    .default([]),
+  parts: z.array(partItemSchema).max(50),
   nextServiceDate: z.coerce.date().optional(),
   nextServiceOdometer: z.coerce.number().min(0).optional(),
   notes: z.string().max(2000).optional(),
   trip: id.optional(),
+};
+const body = z.object({
+  ...maintenanceFields,
+  priority: maintenanceFields.priority.default("medium"),
+  parts: maintenanceFields.parts.default([]),
 });
+const updateBody = z.object(maintenanceFields).omit({ vehicle: true }).partial();
 
 /** Put the vehicle out of service for the duration of the work. */
 async function takeOffline(org, vehicleId) {
@@ -239,7 +241,7 @@ r.get(
 r.put(
   "/:id",
   requirePermission("maintenance:write"),
-  validate(body.omit({ vehicle: true }).partial()),
+  validate(updateBody),
   ah(async (req, res) => {
     const m = await Maintenance.findOne({
       _id: req.params.id,

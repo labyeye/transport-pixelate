@@ -85,7 +85,8 @@ export async function runAlerts({ org, vehicleId, tripId, fix, prev }) {
           geofenceName: e.geofence?.name,
         });
         emitToOrg(org, "alert:new", { id: String(alert._id), type: e.type }, { tracking: true });
-        await notify(e.type === "overspeed" ? "overspeed" : "geofence_alert", {
+        // API-02: fire-and-forget notification dispatch so GPS ingestion never stalls on external providers.
+        notify(e.type === "overspeed" ? "overspeed" : "geofence_alert", {
           org,
           dedupeKey: `alert:${alert._id}`,
           link: "/alerts",
@@ -96,7 +97,7 @@ export async function runAlerts({ org, vehicleId, tripId, fix, prev }) {
             zone: e.geofence?.name,
             action: e.type === "geofence_enter" ? "entered" : "left",
           },
-        });
+        }).catch((err2) => console.error("[alerts:notify]", err2.message));
       }
     }
     return state;

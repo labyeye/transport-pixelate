@@ -115,10 +115,22 @@ r.put(
     }),
   ),
   ah(async (req, res) => {
-    const u = await User.findByIdAndUpdate(req.user._id, req.body, {
-      new: true,
-    }).select("mutedChannels phone");
-    res.json({ success: true, data: u });
+    const u = await User.findById(req.user._id);
+    if (!u) throw notFound("User not found");
+    if (req.body.mutedChannels !== undefined) u.mutedChannels = req.body.mutedChannels;
+    if (req.body.phone !== undefined && req.body.phone !== u.phone) {
+      u.phone = req.body.phone;
+    }
+    await u.save();
+    res.json({
+      success: true,
+      data: {
+        _id: u._id,
+        mutedChannels: u.mutedChannels,
+        phone: u.phone,
+        phoneVerified: !!u.phoneVerified,
+      },
+    });
   }),
 );
 

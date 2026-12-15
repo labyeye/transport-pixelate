@@ -124,30 +124,77 @@ r.post(
       archivedAt: null,
     }).select("_id");
     if (!me) throw forbidden("Your account is not linked to a driver profile");
-    const trip = await Trip.findOne({
+    const candidateTrips = await Trip.find({
       organization: req.user.organization,
-      status: { $in: ["in_progress", "delayed"] },
+      status: { $in: ["in_progress", "delayed", "completed"] },
+      vehicle: { $ne: null },
       $or: [{ driver: me._id }, { attendant: me._id }],
-    }).select("vehicle");
-    if (!trip?.vehicle)
+    })
+      .select("_id vehicle status actualStart actualEnd scheduledDeparture")
+      .sort({ actualStart: -1, scheduledDeparture: -1 })
+      .limit(20)
+      .lean();
+    if (!candidateTrips.length)
       throw forbidden(
         "Location sharing is only allowed during your active trip",
       );
-    const out = await ingest({
-      org: req.user.organization,
-      vehicleId: trip.vehicle,
-      source: "mobile",
-      deviceId: null,
-      pings: req.body.pings.map((p) => ({
+
+    // MOB-05: match each ping either to a currently live trip or by fix timestamp to a recently completed trip.
+    const liveTrip = candidateTrips.find((t) =>
+      ["in_progress", "delayed"].includes(t.status),
+    );
+    const groups = new Map();
+    const unmatched = [];
+    req.body.pings.forEach((p, idx) => {
+      const ts = +new Date(p.timestamp);
+      const match =
+        candidateTrips.find((t) => {
+          if (t.status === "completed") {
+            if (!t.actualStart || !t.actualEnd) return false;
+            return ts >= +new Date(t.actualStart) && ts <= +new Date(t.actualEnd);
+          }
+          if (t.actualStart && ts < +new Date(t.actualStart) - 2 * 60_000)
+            return false;
+          return true;
+        }) ?? (liveTrip && ts >= Date.now() - 24 * 3600_000 ? liveTrip : null);
+      if (!match) {
+        unmatched.push({ index: idx, reason: "Outside any active or completed trip window" });
+        return;
+      }
+      const key = String(match.vehicle);
+      const list = groups.get(key) ?? [];
+      list.push({
         lat: p.lat,
         lng: p.lng,
         recordedAt: p.timestamp,
         speedKmh: p.speedKmh,
         heading: p.heading,
         accuracyM: p.accuracyM,
-      })),
+      });
+      groups.set(key, list);
     });
-    res.json({ success: true, data: out });
+
+    if (!groups.size)
+      throw forbidden(
+        "Location sharing is only allowed during your active trip",
+      );
+
+    let accepted = 0,
+      duplicates = 0,
+      rejected = [...unmatched];
+    for (const [vehicleId, pings] of groups.entries()) {
+      const r2 = await ingest({
+        org: req.user.organization,
+        vehicleId,
+        source: "mobile",
+        deviceId: null,
+        pings,
+      });
+      accepted += r2.accepted;
+      duplicates += r2.duplicates;
+      rejected.push(...(r2.rejected ?? []));
+    }
+    res.json({ success: true, data: { accepted, duplicates, rejected } });
   }),
 );
 

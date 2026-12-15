@@ -1,4 +1,5 @@
 import { Router } from "express";
+import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import rateLimit from "express-rate-limit";
@@ -10,6 +11,7 @@ import { protect, requirePermission } from "../../middleware/auth.js";
 import { ah } from "../../utils/asyncHandler.js";
 import { badRequest, conflict, unauthorized } from "../../utils/errors.js";
 import { audit } from "../../models/AuditLog.js";
+import { decryptSecret, encryptSecret } from "../../utils/crypto.js";
 import {
   consumeToken,
   issueToken,
@@ -36,15 +38,51 @@ const loginLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
 });
+const TERMS_VERSION = "2026-12";
+const sha256 = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
+const REFRESH_TTL_MS = 30 * 86_400_000;
+const REFRESH_COOKIE = "nt_refresh";
+
+function readCookie(req, name) {
+  const raw = req.headers?.cookie;
+  if (!raw) return null;
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx > 0 && part.slice(0, idx).trim() === name) {
+      return decodeURIComponent(part.slice(idx + 1).trim());
+    }
+  }
+  return null;
+}
+
+function setRefreshCookie(res, token) {
+  res.cookie(REFRESH_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/api/v1/auth",
+    maxAge: REFRESH_TTL_MS,
+  });
+}
+
+function clearRefreshCookie(res) {
+  res.clearCookie(REFRESH_COOKIE, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/api/v1/auth",
+  });
+}
+
 const signAccess = (u) =>
   jwt.sign(
     { id: String(u._id), org: String(u.organization) },
     process.env.JWT_SECRET,
     { expiresIn: "15m" },
   );
-const signRefresh = (u) =>
+const signRefresh = (u, jti, family) =>
   jwt.sign(
-    { id: String(u._id), v: u.tokenVersion },
+    { id: String(u._id), v: u.tokenVersion, jti, fam: family },
     process.env.JWT_REFRESH_SECRET,
     { expiresIn: "30d" },
   );
@@ -58,16 +96,54 @@ const publicUser = (u) => ({
   phoneVerified: !!u.phoneVerified,
   onboarded: u.onboarded !== false,
   totpEnabled: !!u.totpEnabled,
+  termsAcceptedAt: u.termsAcceptedAt ?? null,
+  termsVersion: u.termsVersion ?? null,
   permissions: ROLE_PERMISSIONS[u.role],
 });
-const session = (u) => ({
-  user: publicUser(u),
-  accessToken: signAccess(u),
-  refreshToken: signRefresh(u),
-});
-// Short-lived proof that the password step passed; only /2fa/verify accepts it.
+async function session(u) {
+  const jti = crypto.randomBytes(16).toString("hex");
+  const family = crypto.randomBytes(8).toString("hex");
+  const now = Date.now();
+  const nextEntry = {
+    jtiHash: sha256(jti),
+    family,
+    expiresAt: new Date(now + REFRESH_TTL_MS),
+  };
+  await User.updateOne(
+    { _id: u._id },
+    {
+      $push: {
+        refreshSessions: {
+          $each: [nextEntry],
+          $slice: -12,
+        },
+      },
+    },
+  );
+  return {
+    user: publicUser(u),
+    accessToken: signAccess(u),
+    refreshToken: signRefresh(u, jti, family),
+  };
+}
+// Short-lived proof that the password or OTP step passed; only /2fa/verify accepts it.
 const signTemp = (u) =>
   jwt.sign({ id: String(u._id), p: "2fa" }, process.env.JWT_SECRET, { expiresIn: "5m" });
+/** Single login gate used by password and OTP sign-in: enforces active status, lock state and 2FA. */
+async function issueSession(user) {
+  if (user.status !== "active") throw unauthorized("Account inactive");
+  if (user.lockedUntil && user.lockedUntil > new Date())
+    throw unauthorized("Account temporarily locked. Try again later.");
+  user.failedLogins = 0;
+  user.lockedUntil = undefined;
+  if (user.totpEnabled) {
+    await user.save();
+    return { requires2FA: true, tempToken: signTemp(user) };
+  }
+  user.lastLoginAt = new Date();
+  await user.save();
+  return session(user);
+}
 const registerSchema = z.object({
   // Optional: the sign-up form only asks for name / email / password, the onboarding wizard fills in the rest.
   organizationName: z.string().trim().min(2).max(120).optional(),
@@ -98,7 +174,7 @@ r.post(
   ah(async (req, res) => {
     const b = req.body;
     if (await User.exists({ email: b.email.toLowerCase() }))
-      throw conflict("Email already registered");
+      throw conflict("Unable to register with these details");
     const org = await Organization.create({
       name: b.organizationName ?? `${b.name}'s organization`,
       category: b.category,
@@ -115,13 +191,11 @@ r.post(
       role: "owner",
       onboarded: !!b.organizationName, // API clients that send the company up front skip the wizard
     });
+    const data = await session(user);
+    setRefreshCookie(res, data.refreshToken);
     res.status(201).json({
       success: true,
-      data: {
-        user: publicUser(user),
-        accessToken: signAccess(user),
-        refreshToken: signRefresh(user),
-      },
+      data,
     });
   }),
 );
@@ -151,10 +225,11 @@ r.put(
       { _id: req.user.organization },
       { name: b.organizationName, category: b.category, phone: b.phone, address: b.address, gstNumber: b.gstNumber },
     );
-    const set = { phone: b.phone };
-    if (req.user.phone !== b.phone) set.phoneVerified = false;
-    if (b.complete) set.onboarded = true;
-    const u = await User.findByIdAndUpdate(req.user._id, set, { new: true });
+    const u = await User.findById(req.user._id);
+    if (!u) throw unauthorized("Account inactive");
+    if (b.phone !== u.phone) u.phone = b.phone;
+    if (b.complete) u.onboarded = true;
+    await u.save();
     await audit(req, b.complete ? "onboarding.complete" : "onboarding.company", "Organization", String(req.user.organization));
     res.json({ success: true, data: publicUser(u) });
   }),
@@ -173,11 +248,10 @@ r.post(
     const user = await User.findOne({ email: email.toLowerCase() }).select(
       "+password",
     );
-    // Same message for unknown user / wrong password to avoid account enumeration.
+    // Same message for unknown user / wrong password / locked account (SEC-10: no enumeration).
     const fail = () => unauthorized("Invalid email or password");
     if (!user) throw fail();
-    if (user.lockedUntil && user.lockedUntil > new Date())
-      throw unauthorized("Account temporarily locked. Try again later.");
+    if (user.lockedUntil && user.lockedUntil > new Date()) throw fail();
     if (!(await bcrypt.compare(password, user.password))) {
       user.failedLogins += 1;
       if (user.failedLogins >= MAX_FAILS) {
@@ -196,16 +270,9 @@ r.post(
       await user.save();
       throw fail();
     }
-    if (user.status !== "active") throw unauthorized("Account inactive");
-    user.failedLogins = 0;
-    user.lockedUntil = undefined;
-    if (user.totpEnabled) {
-      await user.save();
-      return res.json({ success: true, data: { requires2FA: true, tempToken: signTemp(user) } });
-    }
-    user.lastLoginAt = new Date();
-    await user.save();
-    res.json({ success: true, data: session(user) });
+    const data = await issueSession(user);
+    if (data.refreshToken) setRefreshCookie(res, data.refreshToken);
+    res.json({ success: true, data });
   }),
 );
 
@@ -225,9 +292,8 @@ r.post(
     if (claims.p !== "2fa") throw expired();
     const user = await User.findById(claims.id).select("+totpSecret");
     if (!user || user.status !== "active" || !user.totpEnabled) throw expired();
-    if (user.lockedUntil && user.lockedUntil > new Date())
-      throw unauthorized("Account temporarily locked. Try again later.");
-    if (!verifyTotp(req.body.code, user.totpSecret)) {
+    if (user.lockedUntil && user.lockedUntil > new Date()) throw expired();
+    if (!verifyTotp(req.body.code, decryptSecret(user.totpSecret))) {
       // Wrong codes count toward the same lockout as wrong passwords.
       user.failedLogins += 1;
       if (user.failedLogins >= MAX_FAILS) {
@@ -240,7 +306,9 @@ r.post(
     user.failedLogins = 0;
     user.lastLoginAt = new Date();
     await user.save();
-    res.json({ success: true, data: session(user) });
+    const data = await session(user);
+    setRefreshCookie(res, data.refreshToken);
+    res.json({ success: true, data });
   }),
 );
 
@@ -264,7 +332,7 @@ r.post(
       phoneVerified: true,
       status: "active",
     });
-    if (user) {
+    if (user && !(user.lockedUntil && user.lockedUntil > new Date())) {
       const otp = generateOtp();
       await User.updateOne(
         { _id: user._id },
@@ -292,20 +360,30 @@ r.post(
       status: "active",
     }).select("+loginOtpHash +loginOtpExpires +loginOtpFails");
     const bad = () => unauthorized("Invalid or expired code");
+    if (user?.lockedUntil && user.lockedUntil > new Date()) throw bad();
     if (!user?.loginOtpHash || !user.loginOtpExpires || user.loginOtpExpires < new Date()) throw bad();
     if (user.loginOtpHash !== hashOtp(req.body.otp)) {
       user.loginOtpFails += 1;
-      if (user.loginOtpFails >= MAX_FAILS) user.loginOtpHash = undefined; // burn the code after 5 misses
+      if (user.loginOtpFails >= MAX_FAILS) {
+        user.loginOtpHash = undefined; // burn the code after 5 misses
+        user.lockedUntil = new Date(Date.now() + LOCK_MS);
+        user.loginOtpFails = 0;
+      }
       await user.save();
       throw bad();
     }
     user.loginOtpHash = undefined;
     user.loginOtpExpires = undefined;
     user.loginOtpFails = 0;
-    user.lastLoginAt = new Date();
-    await user.save();
-    await audit({ user: { _id: user._id, organization: user.organization }, ip: req.ip }, "auth.login_otp", "User", user.id);
-    res.json({ success: true, data: session(user) });
+    const data = await issueSession(user);
+    if (data.refreshToken) setRefreshCookie(res, data.refreshToken);
+    await audit(
+      { user: { _id: user._id, organization: user.organization }, ip: req.ip },
+      data.requires2FA ? "auth.login_otp_2fa" : "auth.login_otp",
+      "User",
+      user.id,
+    );
+    res.json({ success: true, data });
   }),
 );
 
@@ -352,7 +430,7 @@ r.post(
   ah(async (req, res) => {
     if (req.user.totpEnabled) throw conflict("Authenticator app is already enabled");
     const secret = generateSecret();
-    await User.updateOne({ _id: req.user._id }, { totpSecret: secret });
+    await User.updateOne({ _id: req.user._id }, { totpSecret: encryptSecret(secret) });
     res.json({ success: true, data: { secret, otpauthUrl: otpauthUrl(req.user.email, secret) } });
   }),
 );
@@ -363,7 +441,8 @@ r.post(
   validate(z.object({ code: otpSchema })),
   ah(async (req, res) => {
     const user = await User.findById(req.user._id).select("+totpSecret");
-    if (!verifyTotp(req.body.code, user.totpSecret)) throw badRequest("Invalid authenticator code");
+    if (!verifyTotp(req.body.code, decryptSecret(user.totpSecret)))
+      throw badRequest("Invalid authenticator code");
     user.totpEnabled = true;
     await user.save();
     await audit(req, "auth.2fa_enabled", "User", user.id);
@@ -388,23 +467,73 @@ r.post(
 );
 r.post(
   "/refresh",
-  validate(z.object({ refreshToken: z.string().min(10) })),
+  validate(z.object({ refreshToken: z.string().min(10).optional() })),
   ah(async (req, res) => {
+    const cookieTok = readCookie(req, REFRESH_COOKIE);
+    const bodyTok = req.body?.refreshToken;
+    // Cookie-authenticated browser requests require explicit CSRF header from fetch/XHR.
+    if (!bodyTok && cookieTok && !req.headers["x-requested-with"]) {
+      throw unauthorized("Session expired");
+    }
+    const rawRefresh = bodyTok || cookieTok;
+    if (!rawRefresh || rawRefresh.length < 10) throw unauthorized("Session expired");
     let claims;
     try {
       claims = jwt.verify(
-        req.body.refreshToken,
+        rawRefresh,
         process.env.JWT_REFRESH_SECRET,
       );
     } catch {
       throw unauthorized("Session expired");
     }
-    const user = await User.findById(claims.id);
-    if (!user || user.status !== "active" || user.tokenVersion !== claims.v)
+    if (!claims?.jti || !claims?.fam) throw unauthorized("Session expired");
+    const jtiHash = sha256(claims.jti);
+    // Atomically consume the single-use jtiHash; if absent, a previously rotated token was replayed.
+    const matched = await User.findOneAndUpdate(
+      {
+        _id: claims.id,
+        status: "active",
+        tokenVersion: claims.v,
+        "refreshSessions.jtiHash": jtiHash,
+      },
+      { $pull: { refreshSessions: { jtiHash } } },
+      { new: true },
+    );
+    if (!matched) {
+      // Replay / reuse detected: revoke the entire token family immediately.
+      await User.updateOne(
+        { _id: claims.id },
+        { $pull: { refreshSessions: { family: claims.fam } } },
+      );
+      clearRefreshCookie(res);
       throw unauthorized("Session expired");
+    }
+    const newJti = crypto.randomBytes(16).toString("hex");
+    await User.updateOne(
+      { _id: matched._id },
+      {
+        $push: {
+          refreshSessions: {
+            $each: [
+              {
+                jtiHash: sha256(newJti),
+                family: claims.fam,
+                expiresAt: new Date(Date.now() + REFRESH_TTL_MS),
+              },
+            ],
+            $slice: -12,
+          },
+        },
+      },
+    );
+    const nextRefresh = signRefresh(matched, newJti, claims.fam);
+    setRefreshCookie(res, nextRefresh);
     res.json({
       success: true,
-      data: { accessToken: signAccess(user), refreshToken: signRefresh(user) },
+      data: {
+        accessToken: signAccess(matched),
+        refreshToken: nextRefresh,
+      },
     });
   }),
 );
@@ -413,7 +542,11 @@ r.post(
   "/logout",
   protect,
   ah(async (req, res) => {
-    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+    await User.updateOne(
+      { _id: req.user._id },
+      { $inc: { tokenVersion: 1 }, $set: { refreshSessions: [] } },
+    );
+    clearRefreshCookie(res);
     res.json({ success: true });
   }),
 );
@@ -434,6 +567,7 @@ r.post(
       throw badRequest("Current password is incorrect");
     user.password = await bcrypt.hash(req.body.next, 12);
     user.tokenVersion += 1;
+    user.refreshSessions = [];
     await user.save();
     await audit(req, "auth.password_change", "User", user.id);
     res.json({ success: true });
@@ -508,6 +642,7 @@ r.post(
       );
     user.password = await bcrypt.hash(req.body.password, 12);
     user.tokenVersion += 1; // signs out every existing session
+    user.refreshSessions = [];
     user.failedLogins = 0;
     user.lockedUntil = undefined;
     await user.save();
@@ -526,9 +661,28 @@ r.post(
   "/logout-all",
   protect,
   ah(async (req, res) => {
-    await User.updateOne({ _id: req.user._id }, { $inc: { tokenVersion: 1 } });
+    await User.updateOne(
+      { _id: req.user._id },
+      { $inc: { tokenVersion: 1 }, $set: { refreshSessions: [] } },
+    );
     await audit(req, "auth.logout_all", "User", req.user.id);
     res.json({ success: true });
+  }),
+);
+
+r.post(
+  "/accept-terms",
+  protect,
+  validate(z.object({ version: z.string().trim().min(1).max(20).optional() })),
+  ah(async (req, res) => {
+    const version = req.body.version || TERMS_VERSION;
+    const u = await User.findByIdAndUpdate(
+      req.user._id,
+      { termsAcceptedAt: new Date(), termsVersion: version },
+      { new: true },
+    );
+    await audit(req, "auth.terms_accepted", "User", req.user.id, { version });
+    res.json({ success: true, data: publicUser(u) });
   }),
 );
 
@@ -547,12 +701,11 @@ r.put(
     }),
   ),
   ah(async (req, res) => {
-    const changed = req.body.phone !== req.user.phone;
-    const u = await User.findByIdAndUpdate(
-      req.user._id,
-      { name: req.body.name, phone: req.body.phone, ...(changed ? { phoneVerified: false } : {}) },
-      { new: true },
-    );
+    const u = await User.findById(req.user._id);
+    if (!u) throw unauthorized("Account inactive");
+    u.name = req.body.name;
+    if (req.body.phone !== u.phone) u.phone = req.body.phone;
+    await u.save();
     res.json({ success: true, data: publicUser(u) });
   }),
 );

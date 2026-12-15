@@ -3,10 +3,14 @@ import { z } from "zod";
 import { Types } from "mongoose";
 import { Vehicle, VEHICLE_STATUSES } from "../../models/Vehicle.js";
 import { Driver } from "../../models/Driver.js";
+import { Trip, ACTIVE_STATUSES } from "../../models/Trip.js";
+import { Route } from "../../models/Route.js";
+import { GpsDevice } from "../../models/GpsDevice.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import { ah } from "../../utils/asyncHandler.js";
 import { badRequest, conflict, notFound } from "../../utils/errors.js";
+import { withResourceLocks, withTransaction } from "../../utils/withTransaction.js";
 import { escapeRegex, meta, pageQuery } from "../../utils/pagination.js";
 import { audit } from "../../models/AuditLog.js";
 import { assertVehicleQuota } from "../saas/subscription.service.js";
@@ -15,21 +19,25 @@ r.use(protect);
 // Indian registration format, e.g. MH12AB1234 / DL1CAB1234 (spaces/hyphens stripped first).
 const REG_RE = /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/;
 const normReg = (s) => s.replace(/[\s-]/g, "").toUpperCase();
+const nullableDate = z
+  .union([z.coerce.date(), z.null()])
+  .optional();
 const docSchema = z
   .object({
     number: z.string().trim().max(60).optional(),
-    issueDate: z.coerce.date().optional(),
-    expiryDate: z.coerce.date().optional(),
+    issueDate: nullableDate,
+    expiryDate: nullableDate,
     verified: z.boolean().optional(),
   })
   .optional();
-const vehicleBody = z.object({
+const DOC_TYPES = ["insurance", "registration", "fitness", "permit", "pollution"];
+const vehicleFields = {
   registrationNumber: z
     .string()
     .transform(normReg)
     .refine((s) => REG_RE.test(s), "Invalid registration number"),
   fleetNumber: z.string().trim().max(30).optional(),
-  category: z.string().trim().min(1).max(40).default("bus"),
+  category: z.string().trim().min(1).max(40),
   make: z.string().trim().max(60).optional(),
   model: z.string().trim().max(60).optional(),
   year: z.coerce
@@ -39,12 +47,10 @@ const vehicleBody = z.object({
     .max(new Date().getFullYear() + 1)
     .optional(),
   capacity: z.coerce.number().int().min(1).max(200),
-  fuelType: z
-    .enum(["diesel", "petrol", "cng", "electric", "hybrid", "other"])
-    .default("diesel"),
+  fuelType: z.enum(["diesel", "petrol", "cng", "electric", "hybrid", "other"]),
   tankCapacity: z.coerce.number().min(0).optional(),
-  odometer: z.coerce.number().min(0).default(0),
-  ownership: z.enum(["owned", "leased", "contracted"]).default("owned"),
+  odometer: z.coerce.number().min(0),
+  ownership: z.enum(["owned", "leased", "contracted"]),
   branch: z.string().trim().max(80).optional(),
   gpsDevice: z
     .object({
@@ -62,12 +68,22 @@ const vehicleBody = z.object({
     })
     .optional(),
   notes: z.string().max(2000).optional(),
+};
+const vehicleBody = z.object({
+  ...vehicleFields,
+  category: vehicleFields.category.default("bus"),
+  fuelType: vehicleFields.fuelType.default("diesel"),
+  odometer: vehicleFields.odometer.default(0),
+  ownership: vehicleFields.ownership.default("owned"),
 });
+const vehicleUpdateBody = z.object(vehicleFields).partial();
 const listQuery = pageQuery.extend({
   status: z.enum(VEHICLE_STATUSES).optional(),
   category: z.string().optional(),
   branch: z.string().optional(),
   driver: z.string().optional(),
+  sortBy: z.enum(["registrationNumber", "status", "category", "createdAt"]).optional(),
+  sortDir: z.enum(["asc", "desc"]).optional(),
 });
 r.get(
   "/",
@@ -86,10 +102,12 @@ r.get(
         escapeRegex(normReg(q.search)),
         "i",
       );
+    const sortField = q.sortBy ?? "createdAt";
+    const sortDir = q.sortDir === "asc" ? 1 : -1;
     const [items, total] = await Promise.all([
       Vehicle.find(filter)
         .populate("assignedDriver", "name phone")
-        .sort({ createdAt: -1 })
+        .sort({ [sortField]: sortDir, _id: 1 })
         .skip((q.page - 1) * q.limit)
         .limit(q.limit),
       Vehicle.countDocuments(filter),
@@ -134,7 +152,7 @@ r.get(
 r.put(
   "/:id",
   requirePermission("vehicles:write"),
-  validate(vehicleBody.partial()),
+  validate(vehicleUpdateBody),
   ah(async (req, res) => {
     const v = await Vehicle.findOne({
       _id: req.params.id,
@@ -158,7 +176,22 @@ r.put(
           "A vehicle with this registration number already exists",
         );
     }
-    v.set(req.body);
+    const { documents, gpsDevice, ...rest } = req.body;
+    v.set(rest);
+    if (gpsDevice) {
+      const existingGps = v.gpsDevice?.toObject?.() ?? v.gpsDevice ?? {};
+      v.set("gpsDevice", { ...existingGps, ...gpsDevice });
+    }
+    if (documents) {
+      for (const k of DOC_TYPES) {
+        if (!documents[k]) continue;
+        const cur = v.documents?.[k]?.toObject?.() ?? v.documents?.[k] ?? {};
+        const nextDoc = { ...cur, ...documents[k] };
+        if (documents[k].issueDate === null) delete nextDoc.issueDate;
+        if (documents[k].expiryDate === null) delete nextDoc.expiryDate;
+        v.set(`documents.${k}`, nextDoc);
+      }
+    }
     await v.save();
     await audit(req, "vehicle.update", "Vehicle", v.id);
     res.json({ success: true, data: v });
@@ -194,62 +227,87 @@ r.patch(
     res.json({ success: true, data: v });
   }),
 );
-// Assign / unassign a driver. Both sides of the link are kept consistent.
+// Assign / unassign a driver. Both sides of the link are validated first and updated atomically.
 r.post(
   "/:id/assign-driver",
   requirePermission("vehicles:write", "drivers:write"),
   validate(z.object({ driverId: z.string().nullable() })),
   ah(async (req, res) => {
-    const v = await Vehicle.findOne({
-      _id: req.params.id,
-      ...orgScope(req),
-      archivedAt: null,
-    });
-    if (!v) throw notFound("Vehicle not found");
-    if (v.status === "on_trip")
-      throw conflict("Cannot change driver while the vehicle is on a trip");
+    const org = req.user.organization;
     const { driverId } = req.body;
-    if (v.assignedDriver)
-      await Driver.updateOne(
-        { _id: v.assignedDriver, ...orgScope(req) },
-        { assignedVehicle: null },
-      );
-    if (!driverId) {
-      v.assignedDriver = null;
-      if (v.status === "assigned") v.status = "available";
-    } else {
-      if (!Types.ObjectId.isValid(driverId)) throw badRequest("Invalid driver");
-      if (["maintenance", "out_of_service", "inactive"].includes(v.status))
-        throw conflict(
-          `Vehicle is ${v.status.replace("_", " ")} and cannot be assigned`,
-        );
-      const d = await Driver.findOne({
-        _id: driverId,
-        ...orgScope(req),
-        archivedAt: null,
-      });
-      if (!d) throw notFound("Driver not found");
-      if (["suspended", "inactive", "on_leave"].includes(d.status))
-        throw conflict(
-          `Driver is ${d.status.replace("_", " ")} and cannot be assigned`,
-        );
-      if (d.assignedVehicle && String(d.assignedVehicle) !== v.id) {
-        await Vehicle.updateOne(
-          { _id: d.assignedVehicle, ...orgScope(req) },
-          { assignedDriver: null, status: "available" },
-        );
-      }
-      d.assignedVehicle = v._id;
-      await d.save();
-      v.assignedDriver = d._id;
-      v.status = "assigned";
-    }
-    await v.save();
-    await audit(req, "vehicle.assign_driver", "Vehicle", v.id, { driverId });
-    res.json({ success: true, data: v });
+    if (driverId && !Types.ObjectId.isValid(driverId))
+      throw badRequest("Invalid driver");
+
+    const updatedVehicle = await withResourceLocks(
+      [`${org}:assign-v:${req.params.id}`, driverId ? `${org}:assign-d:${driverId}` : null],
+      () =>
+        withTransaction(async (session) => {
+          const vq = Vehicle.findOne({ _id: req.params.id, ...orgScope(req), archivedAt: null });
+          if (session) vq.session(session);
+          const v = await vq;
+          if (!v) throw notFound("Vehicle not found");
+          if (v.status === "on_trip")
+            throw conflict("Cannot change driver while the vehicle is on a trip");
+          if (v.status === "maintenance")
+            throw conflict("Cannot change driver while the vehicle is in maintenance");
+
+          let d = null;
+          let oldVehicle = null;
+          if (driverId) {
+            if (["out_of_service", "inactive"].includes(v.status))
+              throw conflict(
+                `Vehicle is ${v.status.replace("_", " ")} and cannot be assigned`,
+              );
+            const dq = Driver.findOne({ _id: driverId, ...orgScope(req), archivedAt: null });
+            if (session) dq.session(session);
+            d = await dq;
+            if (!d) throw notFound("Driver not found");
+            if (["suspended", "inactive", "on_leave"].includes(d.status))
+              throw conflict(
+                `Driver is ${d.status.replace("_", " ")} and cannot be assigned`,
+              );
+            if (d.status === "on_duty")
+              throw conflict("Driver is currently on a trip");
+            if (d.assignedVehicle && String(d.assignedVehicle) !== v.id) {
+              const ovq = Vehicle.findOne({ _id: d.assignedVehicle, ...orgScope(req) });
+              if (session) ovq.session(session);
+              oldVehicle = await ovq;
+              if (oldVehicle?.status === "on_trip")
+                throw conflict("Driver's currently assigned vehicle is on a trip");
+            }
+          }
+
+          if (v.assignedDriver && (!d || String(v.assignedDriver) !== String(d._id))) {
+            await Driver.updateOne(
+              { _id: v.assignedDriver, ...orgScope(req) },
+              { assignedVehicle: null },
+              session ? { session } : {},
+            );
+          }
+
+          if (!d) {
+            v.assignedDriver = null;
+            if (v.status === "assigned") v.status = "available";
+          } else {
+            if (oldVehicle) {
+              oldVehicle.assignedDriver = null;
+              if (oldVehicle.status === "assigned") oldVehicle.status = "available";
+              await oldVehicle.save(session ? { session } : {});
+            }
+            d.assignedVehicle = v._id;
+            await d.save(session ? { session } : {});
+            v.assignedDriver = d._id;
+            v.status = "assigned";
+          }
+          await v.save(session ? { session } : {});
+          return v;
+        }),
+    );
+    await audit(req, "vehicle.assign_driver", "Vehicle", updatedVehicle.id, { driverId });
+    res.json({ success: true, data: updatedVehicle });
   }),
 );
-// Archive (soft delete). Blocked while the vehicle is on a trip or has an assigned driver.
+// Archive (soft delete). Blocked while on trip, driver-linked, or with future commitments.
 r.delete(
   "/:id",
   requirePermission("vehicles:write"),
@@ -264,6 +322,41 @@ r.delete(
       throw conflict("Vehicle is on a trip and cannot be archived");
     if (v.assignedDriver)
       throw conflict("Unassign the driver before archiving");
+    const [trips, routes, gps] = await Promise.all([
+      Trip.find({
+        ...orgScope(req),
+        vehicle: v._id,
+        status: { $in: ACTIVE_STATUSES },
+      })
+        .select("tripNumber scheduledDate status")
+        .limit(20)
+        .lean(),
+      Route.find({
+        ...orgScope(req),
+        assignedVehicle: v._id,
+        archivedAt: null,
+      })
+        .select("code name")
+        .limit(10)
+        .lean(),
+      GpsDevice.countDocuments({
+        ...orgScope(req),
+        vehicle: v._id,
+        active: true,
+      }),
+    ]);
+    if (trips.length || routes.length || gps > 0) {
+      const reasons = [];
+      if (trips.length)
+        reasons.push(`trips (${trips.map((t) => t.tripNumber).join(", ")})`);
+      if (routes.length)
+        reasons.push(`default routes (${routes.map((r2) => r2.code).join(", ")})`);
+      if (gps > 0) reasons.push(`${gps} active GPS device(s)`);
+      throw conflict(
+        `Reassign before archiving: vehicle still linked to ${reasons.join("; ")}`,
+        { code: "FUTURE_COMMITMENTS", trips, routes, activeDevices: gps },
+      );
+    }
     v.archivedAt = new Date();
     v.status = "inactive";
     await v.save();

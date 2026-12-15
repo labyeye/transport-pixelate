@@ -1,5 +1,5 @@
 import { HttpError } from "../utils/errors.js";
-export const errorHandler = (err, _req, res, _next) => {
+export const errorHandler = (err, req, res, _next) => {
   if (err instanceof HttpError) {
     return res
       .status(err.status)
@@ -34,6 +34,18 @@ export const errorHandler = (err, _req, res, _next) => {
       })),
     });
   }
-  console.error("[unhandled]", err?.message);
-  res.status(500).json({ success: false, message: "Something went wrong" });
+  console.error("[unhandled]", {
+    requestId: req?.id ?? null,
+    method: req?.method,
+    path: req?.originalUrl,
+    user: req?.user?._id ? String(req.user._id) : null,
+    org: req?.user?.organization ? String(req.user.organization) : null,
+    message: err?.message,
+    stack: err?.stack,
+  });
+  res.status(500).json({
+    success: false,
+    message: "Something went wrong",
+    requestId: req?.id ?? undefined,
+  });
 };

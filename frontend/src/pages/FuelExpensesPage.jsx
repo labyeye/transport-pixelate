@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { AttachButton, Attachments } from "@/components/common/Attachments";
 import { Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { StatCard } from "@/components/ui/StatCard";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -36,11 +37,6 @@ const nowLocal = () =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
     .toISOString()
     .slice(0, 16);
-const useVehicles = () =>
-  useQuery({
-    queryKey: ["vehicles", "pick"],
-    queryFn: async () => (await get("/vehicles", { limit: 100 })).data,
-  });
 
 // A fresh clientRef per opened form protects against double clicks and retries of the same submission.
 const newRef = () =>
@@ -51,7 +47,6 @@ const newRef = () =>
 function FuelForm({ onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const vehicles = useVehicles();
   const [ref] = useState(newRef);
   const [f, setF] = useState({
     vehicle: "",
@@ -104,19 +99,14 @@ function FuelForm({ onClose }) {
           </div>
         )}
         <Field label="Vehicle" required>
-          <select
+          <AsyncSelect
             required
-            className={inputCls}
+            endpoint="/vehicles"
             value={f.vehicle}
-            onChange={set("vehicle")}
-          >
-            <option value="">Select…</option>
-            {vehicles.data?.map((v) => (
-              <option key={v._id} value={v._id}>
-                {v.registrationNumber}
-              </option>
-            ))}
-          </select>
+            placeholder="Search vehicle..."
+            getLabel={(v) => v.registrationNumber}
+            onChange={(val) => setF((p) => ({ ...p, vehicle: val }))}
+          />
         </Field>
         <Field label="Filled at" required>
           <input
@@ -200,7 +190,6 @@ function FuelForm({ onClose }) {
 function ExpenseForm({ onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const vehicles = useVehicles();
   const [ref] = useState(newRef);
   const [f, setF] = useState({
     category: "toll",
@@ -295,18 +284,14 @@ function ExpenseForm({ onClose }) {
           </Field>
         </div>
         <Field label="Vehicle">
-          <select
-            className={inputCls}
+          <AsyncSelect
+            endpoint="/vehicles"
             value={f.vehicle}
-            onChange={set("vehicle")}
-          >
-            <option value="">Not vehicle-specific</option>
-            {vehicles.data?.map((v) => (
-              <option key={v._id} value={v._id}>
-                {v.registrationNumber}
-              </option>
-            ))}
-          </select>
+            placeholder="Not vehicle-specific"
+            clearLabel="Not vehicle-specific"
+            getLabel={(v) => v.registrationNumber}
+            onChange={(val) => setF((p) => ({ ...p, vehicle: val }))}
+          />
         </Field>
         <Field label="Vendor">
           <input

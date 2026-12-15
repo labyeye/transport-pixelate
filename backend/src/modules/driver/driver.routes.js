@@ -13,6 +13,7 @@ import { conflict, forbidden, notFound } from "../../utils/errors.js";
 import { audit } from "../../models/AuditLog.js";
 import { dateInZone } from "../../utils/time.js";
 import { applyTransition } from "../trips/trip.service.js";
+import { assertActive } from "../saas/subscription.service.js";
 import { emergencyReported } from "../notifications/triggers.js";
 
 // Endpoints for the mobile app. Everything is scoped to the signed-in person's own staff profile and trips.
@@ -177,6 +178,7 @@ r.get(
 r.post(
   "/trips/:id/ready",
   ah(async (req, res) => {
+    await assertActive(req.user.organization);
     const driver = await me(req);
     const trip = await myTrip(req, driver);
     mustBeDriver(trip, driver);
@@ -196,6 +198,7 @@ r.post(
 r.post(
   "/trips/:id/start",
   ah(async (req, res) => {
+    await assertActive(req.user.organization);
     const driver = await me(req);
     const trip = await myTrip(req, driver);
     mustBeDriver(trip, driver);
@@ -237,6 +240,16 @@ r.post(
   validate(
     z.object({
       actualDistanceKm: z.coerce.number().min(0).max(5000).optional(),
+      resolutions: z
+        .array(
+          z.object({
+            passenger: id,
+            status: z.enum(["dropped", "missing"]),
+            stopSequence: z.coerce.number().int().min(1).optional(),
+            notes: z.string().trim().max(300).optional(),
+          }),
+        )
+        .optional(),
     }),
   ),
   ah(async (req, res) => {
@@ -253,7 +266,10 @@ r.post(
       throw conflict("Only a trip that is under way can be completed");
     await applyTransition(req.user.organization, trip, "completed", {
       actor: req.user._id,
+      actorRole: req.user.role,
+      req,
       actualDistanceKm: req.body.actualDistanceKm,
+      resolutions: req.body.resolutions,
     });
     await audit(req, "driver.trip_complete", "Trip", trip.id);
     res.json({

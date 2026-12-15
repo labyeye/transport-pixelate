@@ -18,6 +18,7 @@ import { VehicleCard } from "@/components/common/VehicleCard";
 import { FadeIn } from "@/components/motion/FadeIn";
 import { ConfirmationDialog, Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { StatCard } from "@/components/ui/StatCard";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -58,10 +59,12 @@ function VehicleForm({ vehicle, onClose }) {
         model: f.model || undefined,
         branch: f.branch || undefined,
         documents: Object.fromEntries(
-          DOCS.filter((d) => docs[d]).map((d) => [
-            d,
-            { ...(vehicle?.documents?.[d] ?? {}), expiryDate: docs[d] },
-          ]),
+          DOCS.filter((d) => docs[d] || vehicle?.documents?.[d]?.expiryDate).map(
+            (d) => [
+              d,
+              { ...(vehicle?.documents?.[d] ?? {}), expiryDate: docs[d] || null },
+            ],
+          ),
         ),
       };
       return vehicle
@@ -236,11 +239,6 @@ function AssignDriver({ vehicle, onClose }) {
   const { toast } = useToast();
   const [driverId, setDriverId] = useState(vehicle.assignedDriver?._id ?? "");
   const [error, setError] = useState("");
-  const { data } = useQuery({
-    queryKey: ["drivers", "assignable"],
-    queryFn: async () =>
-      (await get("/drivers", { limit: 100, staffRole: "driver" })).data,
-  });
   const save = useMutation({
     mutationFn: () =>
       post(`/vehicles/${vehicle._id}/assign-driver`, {
@@ -268,18 +266,16 @@ function AssignDriver({ vehicle, onClose }) {
         </div>
       )}
       <Field label="Driver">
-        <select
-          className={inputCls}
+        <AsyncSelect
+          endpoint="/drivers"
+          params={{ staffRole: "driver" }}
           value={driverId}
-          onChange={(e) => setDriverId(e.target.value)}
-        >
-          <option value="">— Unassigned —</option>
-          {data?.map((d) => (
-            <option key={d._id} value={d._id}>
-              {d.name} ({d.status.replace("_", " ")})
-            </option>
-          ))}
-        </select>
+          initialLabel={vehicle.assignedDriver?.name ?? ""}
+          placeholder="— Unassigned —"
+          clearLabel="— Unassigned —"
+          getLabel={(d) => `${d.name} (${d.status.replace("_", " ")})`}
+          onChange={(val) => setDriverId(val)}
+        />
       </Field>
       <div className="flex justify-end gap-2 mt-5">
         <button

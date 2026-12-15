@@ -19,6 +19,9 @@ const PUBLIC = new Set([
   "POST /api/v1/auth/login/otp/verify",
   "POST /api/v1/tracking/ingest", // device key
   "POST /api/v1/billing/razorpay/webhook", // HMAC signature
+  "GET /api/v1/platform/organizations", // platform admin key
+  "PATCH /api/v1/platform/organizations/{id}/status", // platform admin key
+  "GET /api/v1/platform/organizations/{id}/export", // platform admin key
 ]);
 
 // Signed-in routes that carry no permission in the route table. Each was reviewed:
@@ -28,6 +31,7 @@ const SELF_SCOPED = new Set([
   "GET /api/v1/auth/me",
   "POST /api/v1/auth/change-password",
   "POST /api/v1/auth/logout-all",
+  "POST /api/v1/auth/accept-terms",
   "PUT /api/v1/auth/profile",
   "POST /api/v1/auth/phone/send-otp",
   "POST /api/v1/auth/phone/verify-otp",

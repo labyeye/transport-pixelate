@@ -216,6 +216,7 @@ export async function deliver(attempt) {
       to: attempt.to,
       subject: attempt.subject,
       body: attempt.body,
+      event: attempt.event,
     });
     if (hold) await commit(hold, out.id);
     Object.assign(attempt, {
@@ -242,12 +243,21 @@ export async function deliver(attempt) {
   return attempt.save();
 }
 
-/** Called on a timer: retry attempts whose backoff has elapsed. */
+/** Called on a timer: atomically claims queued attempts whose backoff has elapsed (API-02). */
 export async function retryDue(now = new Date()) {
-  const due = await DeliveryAttempt.find({
-    status: "queued",
-    nextRetryAt: { $lte: now },
-  }).limit(100);
-  for (const a of due) await deliver(a);
-  return due.length;
+  let processed = 0;
+  for (let i = 0; i < 100; i++) {
+    const claimed = await DeliveryAttempt.findOneAndUpdate(
+      {
+        status: "queued",
+        nextRetryAt: { $lte: now },
+      },
+      { $set: { status: "processing", claimedAt: new Date() } },
+      { sort: { nextRetryAt: 1 }, new: true },
+    );
+    if (!claimed) break;
+    await deliver(claimed);
+    processed++;
+  }
+  return processed;
 }

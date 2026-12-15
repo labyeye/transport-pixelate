@@ -6,8 +6,9 @@ import { Vehicle } from "../../models/Vehicle.js";
 import { Driver } from "../../models/Driver.js";
 import { Maintenance } from "../../models/Maintenance.js";
 import { notify, retryDue } from "./notify.service.js";
-import { DAY, daysLeft, soonWindow } from "../documents/documents.service.js";
-import { ensureSubscription } from "../saas/subscription.service.js";
+import { DAY, daysLeft, findReminderDue, soonWindow } from "../documents/documents.service.js";
+import { ensureSubscription, evaluate } from "../saas/subscription.service.js";
+import { dateInZone } from "../../utils/time.js";
 
 const fmtTime = (d, tz) =>
   d.toLocaleTimeString("en-IN", {
@@ -60,6 +61,34 @@ export async function tripsStartingSoon(org, tz, now = Date.now()) {
   return trips.length;
 }
 
+export async function missedTrips(org, tz, now = Date.now(), graceMin = 15) {
+  const today = dateInZone(new Date(now), tz);
+  const cutoff = new Date(now - graceMin * 60_000);
+  const trips = await Trip.find({
+    organization: org,
+    scheduledDate: today,
+    status: { $in: ["scheduled", "assigned", "ready"] },
+    scheduledDeparture: { $lte: cutoff },
+  })
+    .populate("driver", "name phone user")
+    .lean();
+  for (const t of trips) {
+    const d = t.driver;
+    await notify("trip_missed", {
+      org,
+      dedupeKey: `missed:${t._id}`,
+      link: "/trips",
+      vars: {
+        tripNumber: t.tripNumber,
+        route: t.routeSnapshot?.code ?? "",
+        time: fmtTime(t.scheduledDeparture, tz),
+      },
+      extra: d ? [{ userId: d.user, name: d.name, phone: d.phone }] : [],
+    });
+  }
+  return trips.length;
+}
+
 export async function documentReminders(org, now = Date.now()) {
   const { days, soonDays } = await soonWindow(org);
   const horizon = new Date(now + soonDays * DAY);
@@ -85,6 +114,7 @@ export async function documentReminders(org, now = Date.now()) {
   const vehicles = await Vehicle.find({ organization: org, archivedAt: null })
     .select("registrationNumber documents")
     .lean();
+  const vNameById = new Map(vehicles.map((v) => [String(v._id), v.registrationNumber]));
   for (const v of vehicles)
     for (const k of VEHICLE_DOCS) {
       const exp = v.documents?.[k]?.expiryDate;
@@ -94,12 +124,47 @@ export async function documentReminders(org, now = Date.now()) {
   const drivers = await Driver.find({
     organization: org,
     archivedAt: null,
-    "licence.expiryDate": { $lte: horizon },
   })
     .select("name licence")
     .lean();
+  const dNameById = new Map(drivers.map((d) => [String(d._id), d.name]));
   for (const d of drivers)
-    await raise(d.name, "licence", d.licence.expiryDate, `d:${d._id}:licence`);
+    if (d.licence?.expiryDate && d.licence.expiryDate <= horizon)
+      await raise(d.name, "licence", d.licence.expiryDate, `d:${d._id}:licence`);
+
+  // BL-13: canonical Document collection reminders (vehicle, driver AND organization documents).
+  const canonicalDue = await findReminderDue(org, now);
+  for (const item of canonicalDue) {
+    const doc = item.document;
+    if (doc.ownerType === "organization") {
+      await notify("document_expiring", {
+        org,
+        dedupeKey: `doc:org:${doc._id}:${new Date(doc.expiryDate).toISOString().slice(0, 10)}:${item.threshold}`,
+        link: "/documents",
+        vars: {
+          subject: "Organization",
+          document: doc.type,
+          when: when(item.daysLeft),
+          expiry: new Date(doc.expiryDate).toLocaleDateString("en-IN"),
+        },
+      });
+      sent++;
+    } else if (doc.ownerType === "vehicle" && vNameById.has(String(doc.owner))) {
+      await raise(
+        vNameById.get(String(doc.owner)),
+        doc.type,
+        doc.expiryDate,
+        `v:${doc.owner}:${doc.type}`,
+      );
+    } else if (doc.ownerType === "driver" && dNameById.has(String(doc.owner))) {
+      await raise(
+        dNameById.get(String(doc.owner)),
+        doc.type,
+        doc.expiryDate,
+        `d:${doc.owner}:${doc.type}`,
+      );
+    }
+  }
   return sent;
 }
 
@@ -161,10 +226,14 @@ export async function runScheduled(now = Date.now()) {
   const orgs = await Organization.find({ status: "active" })
     .select("timezone")
     .lean();
-  const out = { trips: 0, documents: 0, maintenance: 0, subscriptions: 0 };
+  const out = { trips: 0, missed: 0, documents: 0, maintenance: 0, subscriptions: 0 };
   for (const o of orgs) {
     out.subscriptions += await subscriptionReminders(o._id, now);
+    // API-02: skip routine jobs for expired organizations.
+    const sub = await ensureSubscription(o._id);
+    if (!evaluate(sub, new Date(now)).ok) continue;
     out.trips += await tripsStartingSoon(o._id, o.timezone, now);
+    out.missed += await missedTrips(o._id, o.timezone, now);
     out.documents += await documentReminders(o._id, now);
     out.maintenance += await maintenanceDue(o._id, o.timezone, now);
   }

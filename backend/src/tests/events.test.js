@@ -30,12 +30,17 @@ async function setup(email) {
   const route = await post("/api/v1/routes", {
     name: "Route One",
     code: "R1",
+    operatingDays: [0, 1, 2, 3, 4, 5, 6],
     stops: [
       { name: "Home", lat: 1, lng: 1 },
       { name: "Mid", lat: 2, lng: 2, allowsPickup: false },
       { name: "School", lat: 3, lng: 3 },
     ],
   });
+  await request(app)
+    .patch(`/api/v1/routes/${route._id}/active`)
+    .set(auth(t))
+    .send({ active: true });
   const vehicle = await post("/api/v1/vehicles", {
     registrationNumber: `MH12AB${2000 + ++n}`,
     capacity: 30,

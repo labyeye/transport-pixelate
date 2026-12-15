@@ -300,16 +300,20 @@ describe("integration with vehicles, drivers and expenses", () => {
       phone: "9876543210",
       licence: { number: "LI1", expiryDate: days(-10) },
     });
-    await w.up(
+    const upVeh = await w.up(
       vdoc(w, { type: "insurance", expiryDate: days(5), number: "POLICY-9" }),
     );
-    await w.up({
+    // BL-13: unverified upload must NOT overwrite vehicle documents yet
+    expect((await w.get(`/api/v1/vehicles/${w.vehicle._id}`)).body.data.documents?.insurance?.number).toBeUndefined();
+    await w.post(`/api/v1/documents/${upVeh.body.data._id}/verify`, { decision: "verified" });
+    const upDrv = await w.up({
       ownerType: "driver",
       owner: driver._id,
       type: "licence",
       expiryDate: days(-2),
       number: "LI1",
     });
+    await w.post(`/api/v1/documents/${upDrv.body.data._id}/verify`, { decision: "verified" });
     const v = (await w.get(`/api/v1/vehicles/${w.vehicle._id}`)).body.data;
     expect(v.documents.insurance.number).toBe("POLICY-9");
     const dash = (await w.get("/api/v1/dashboard")).body.data;
@@ -318,9 +322,10 @@ describe("integration with vehicles, drivers and expenses", () => {
       "licence",
     ]);
     // An older document does not overwrite a newer expiry.
-    await w.up(
+    const upOld = await w.up(
       vdoc(w, { type: "insurance", expiryDate: days(1), number: "OLD" }),
     );
+    await w.post(`/api/v1/documents/${upOld.body.data._id}/verify`, { decision: "verified" });
     expect(
       (await w.get(`/api/v1/vehicles/${w.vehicle._id}`)).body.data.documents
         .insurance.number,

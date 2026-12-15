@@ -46,6 +46,7 @@ const invoiceSchema = new Schema(
     voidReason: String,
     voidedAt: Date,
     generatedKey: String, // `${passenger}:${period}`; cleared on void so a corrected invoice can be generated
+    billedKeys: [String], // `${passenger}:${plan}:${canonicalPeriodKey}`; enforces one bill per plan & canonical period
     notes: String,
   },
   { timestamps: true },
@@ -58,6 +59,13 @@ invoiceSchema.index(
   {
     unique: true,
     partialFilterExpression: { generatedKey: { $type: "string" } },
+  },
+);
+invoiceSchema.index(
+  { organization: 1, billedKeys: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { billedKeys: { $type: "string" } },
   },
 );
 

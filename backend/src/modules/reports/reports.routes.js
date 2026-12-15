@@ -8,7 +8,7 @@ import { can } from "../../utils/permissions.js";
 import { Organization } from "../../models/Organization.js";
 import { audit } from "../../models/AuditLog.js";
 import { dateInZone } from "../../utils/time.js";
-import { toCsv } from "./csv.js";
+import { writeCsvStream } from "./csv.js";
 import { REPORTS } from "./reports.service.js";
 
 const r = Router();
@@ -34,26 +34,18 @@ const query = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
-async function allowed(req, def) {
+function hasAccess(req, def, orgDoc) {
   if (
     !can(req.user.role, "reports:read") ||
     !def.needs.every((p) => can(req.user.role, p))
   )
     return false;
-  if (def.module) {
-    const org = await Organization.findById(req.user.organization).select(
-      "modules",
-    );
-    if (!org?.modules?.[def.module]) return false;
-  }
+  if (def.module && !orgDoc?.modules?.[def.module]) return false;
   return true;
 }
 
-async function context(req, def, cap) {
-  const org = await Organization.findById(req.user.organization).select(
-    "timezone",
-  );
-  const tz = org.timezone;
+async function context(req, def, cap, orgDoc) {
+  const tz = orgDoc.timezone;
   const today = dateInZone(new Date(), tz);
   const to = req.query.to ?? today;
   const from =
@@ -74,9 +66,12 @@ async function context(req, def, cap) {
 async function load(req, cap) {
   const def = REPORTS[req.params.key];
   if (!def) throw notFound("Unknown report");
-  if (!(await allowed(req, def)))
+  const orgDoc = await Organization.findById(req.user.organization)
+    .select("timezone modules")
+    .lean();
+  if (!hasAccess(req, def, orgDoc))
     throw forbidden("You don't have access to this report");
-  const ctx = await context(req, def, cap);
+  const ctx = await context(req, def, cap, orgDoc);
   const out = await def.run(ctx);
   return { def, ctx, out };
 }
@@ -84,9 +79,12 @@ async function load(req, cap) {
 r.get(
   "/",
   ah(async (req, res) => {
+    const orgDoc = await Organization.findById(req.user.organization)
+      .select("modules")
+      .lean();
     const list = [];
     for (const [key, def] of Object.entries(REPORTS))
-      if (await allowed(req, def))
+      if (hasAccess(req, def, orgDoc))
         list.push({
           key,
           label: def.label,
@@ -152,7 +150,8 @@ r.get(
       `attachment; filename="${req.params.key}${def.noRange ? "" : `_${ctx.from}_${ctx.to}`}.csv"`,
     );
     res.setHeader("Cache-Control", "private, no-store");
-    res.send(toCsv(out.columns, rows, { notes }));
+    res.setHeader("X-Report-Truncated", out.truncated ? "true" : "false");
+    writeCsvStream(res, out.columns, rows, { notes });
   }),
 );
 

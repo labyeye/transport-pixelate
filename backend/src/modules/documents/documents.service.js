@@ -60,9 +60,9 @@ const VEHICLE_FIELDS = [
   "pollution",
 ];
 
-/** Keep the legacy expiry fields (used by the dashboard/vehicle form) in step with the newest document. */
+/** BL-13: Sync verified canonical Document expiries only (never unverified or rejected uploads). */
 export async function syncOwnerFields(doc) {
-  if (doc.archivedAt || !doc.expiryDate) return;
+  if (doc.archivedAt || !doc.expiryDate || doc.verification !== "verified") return;
   if (doc.ownerType === "vehicle" && VEHICLE_FIELDS.includes(doc.type)) {
     const v = await Vehicle.findOne({
       _id: doc.owner,

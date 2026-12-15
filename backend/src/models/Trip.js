@@ -22,6 +22,7 @@ export const ACTIVE_STATUSES = [
 
 const snapshotStop = new Schema(
   {
+    _id: Schema.Types.ObjectId,
     name: String,
     address: String,
     location: { lat: Number, lng: Number },
@@ -30,6 +31,23 @@ const snapshotStop = new Schema(
     plannedDeparture: String,
     allowsPickup: Boolean,
     allowsDropoff: Boolean,
+  },
+  { _id: false },
+);
+
+const manifestItemSchema = new Schema(
+  {
+    passenger: { type: Schema.Types.ObjectId, ref: "Passenger", required: true },
+    name: String,
+    identifier: String,
+    grade: String,
+    guardian: { name: String, phone: String },
+    pickupStopId: Schema.Types.ObjectId,
+    pickupStop: String,
+    pickupSequence: Number,
+    dropStopId: Schema.Types.ObjectId,
+    dropStop: String,
+    dropSequence: Number,
   },
   { _id: false },
 );
@@ -68,6 +86,7 @@ const tripSchema = new Schema(
       plannedDistanceKm: Number,
       stops: [snapshotStop],
     },
+    manifestSnapshot: [manifestItemSchema],
     scheduledDate: { type: String, required: true }, // YYYY-MM-DD in the organization's timezone
     scheduledDeparture: { type: Date, required: true },
     expectedArrival: { type: Date, required: true },

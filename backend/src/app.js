@@ -1,4 +1,5 @@
 import express from "express";
+import crypto from "crypto";
 import mongoose from "mongoose";
 import helmet from "helmet";
 import cors from "cors";
@@ -28,10 +29,16 @@ import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 import subscriptionRoutes from "./modules/saas/subscription.routes.js";
 import alertRoutes from "./modules/alerts/alerts.routes.js";
 import creditsRoutes from "./modules/credits/credits.routes.js";
+import platformRoutes from "./modules/saas/platform.routes.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 export function createApp(allowedOrigins) {
   const app = express();
-  app.set("trust proxy", 1);
+  app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS ?? 1));
+  app.use((req, res, next) => {
+    req.id = req.headers["x-request-id"] || crypto.randomUUID();
+    res.setHeader("X-Request-Id", req.id);
+    next();
+  });
   app.use(helmet());
   app.use(cors({ origin: allowedOrigins, credentials: true }));
   // Webhook signatures are computed over the exact bytes received, so this path must not be JSON-parsed first.
@@ -46,6 +53,27 @@ export function createApp(allowedOrigins) {
     rateLimit({
       windowMs: 60_000,
       limit: process.env.NODE_ENV === "test" ? 10_000 : 300,
+      skip: (req) =>
+        req.originalUrl.startsWith("/api/v1/tracking/ingest") ||
+        req.originalUrl.startsWith("/api/v1/billing/razorpay/webhook"),
+      keyGenerator: (req) => {
+        const auth = req.headers.authorization;
+        if (auth?.startsWith("Bearer ")) {
+          const payload = auth.slice(7).split(".")[1];
+          if (payload) {
+            try {
+              const claims = JSON.parse(
+                Buffer.from(payload, "base64url").toString("utf8"),
+              );
+              if (claims?.id) return `u:${claims.id}`;
+            } catch {
+              /* fall through to IP */
+            }
+          }
+        }
+        return req.ip;
+      },
+      validate: { keyGeneratorIpFallback: false },
     }),
   );
   // Readiness: 503 when the database isn't connected, so load balancers stop sending traffic.
@@ -81,6 +109,7 @@ export function createApp(allowedOrigins) {
   app.use("/api/v1/credits", creditsRoutes);
   app.use("/api/v1/driver", driverRoutes2);
   app.use("/api/v1/dashboard", dashboardRoutes);
+  app.use("/api/v1/platform", platformRoutes);
   app.use((_req, res) =>
     res.status(404).json({ success: false, message: "Not found" }),
   );

@@ -18,6 +18,7 @@ import { DataTable, EmptyState } from "@/components/common/DataTable";
 import { FilterSelect } from "@/components/common/SearchInput";
 import { Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { StatCard } from "@/components/ui/StatCard";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -524,10 +525,6 @@ function GenerateDialog({ onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const { fmt } = useMoney();
-  const routes = useQuery({
-    queryKey: ["routes", "pick"],
-    queryFn: async () => (await get("/routes", { limit: 100 })).data,
-  });
   const [f, setF] = useState({
     period: new Date().toISOString().slice(0, 7),
     dueDate: ymd(Date.now() + 10 * 86400000),
@@ -580,21 +577,17 @@ function GenerateDialog({ onClose }) {
             />
           </Field>
           <Field label="Route (optional)">
-            <select
-              className={inputCls}
+            <AsyncSelect
+              endpoint="/routes"
               value={f.route}
-              onChange={(e) => {
-                setF({ ...f, route: e.target.value });
+              placeholder="All routes"
+              clearLabel="All routes"
+              getLabel={(r) => `${r.code} · ${r.name}`}
+              onChange={(val) => {
+                setF({ ...f, route: val });
                 setResult(null);
               }}
-            >
-              <option value="">All routes</option>
-              {routes.data?.map((r) => (
-                <option key={r._id} value={r._id}>
-                  {r.code}
-                </option>
-              ))}
-            </select>
+            />
           </Field>
         </div>
         <p className="text-xs text-muted-foreground font-medium">
@@ -731,10 +724,6 @@ function Plans() {
   const { toast } = useToast();
   const { fmt } = useMoney();
   const { can } = useAuth();
-  const routes = useQuery({
-    queryKey: ["routes", "pick"],
-    queryFn: async () => (await get("/routes", { limit: 100 })).data,
-  });
   const plans = useQuery({
     queryKey: ["fee-plans"],
     queryFn: async () => (await get("/billing/fee-plans")).data,
@@ -743,14 +732,11 @@ function Plans() {
     queryKey: ["charges"],
     queryFn: async () => (await get("/billing/charges")).data,
   });
-  const passengers = useQuery({
-    queryKey: ["passengers", "pick"],
-    queryFn: async () => (await get("/passengers", { limit: 100 })).data,
-  });
   const [form, setForm] = useState(null);
+  const [pickedRoute, setPickedRoute] = useState(null);
   const [cform, setCform] = useState(null);
   const [error, setError] = useState("");
-  const route = routes.data?.find((r) => r._id === form?.route);
+  const route = pickedRoute?._id === form?.route ? pickedRoute : null;
   const savePlan = useMutation({
     mutationFn: () =>
       post("/billing/fee-plans", {
@@ -971,20 +957,17 @@ function Plans() {
             </Field>
             {form.kind !== "flat" && (
               <Field label="Route" required>
-                <select
-                  className={inputCls}
+                <AsyncSelect
+                  required
+                  endpoint="/routes"
                   value={form.route}
-                  onChange={(e) =>
-                    setForm({ ...form, route: e.target.value, stopName: "" })
-                  }
-                >
-                  <option value="">Select…</option>
-                  {routes.data?.map((r) => (
-                    <option key={r._id} value={r._id}>
-                      {r.code} · {r.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Search route..."
+                  getLabel={(r) => `${r.code} · ${r.name}`}
+                  onChange={(val, item) => {
+                    setPickedRoute(item);
+                    setForm({ ...form, route: val, stopName: "" });
+                  }}
+                />
               </Field>
             )}
             {form.kind === "stop" && (
@@ -1058,20 +1041,15 @@ function Plans() {
           <div className="space-y-3">
             {error && <Err>{error}</Err>}
             <Field label="Passenger" required>
-              <select
-                className={inputCls}
+              <AsyncSelect
+                required
+                endpoint="/passengers"
                 value={cform.passenger}
-                onChange={(e) =>
-                  setCform({ ...cform, passenger: e.target.value })
-                }
-              >
-                <option value="">Select…</option>
-                {passengers.data?.map((p) => (
-                  <option key={p._id} value={p._id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                placeholder="Search passenger..."
+                getLabel={(p) => p.name}
+                getSublabel={(p) => p.identifier || p.kind}
+                onChange={(val) => setCform({ ...cform, passenger: val })}
+              />
             </Field>
             <Field label="Label" required>
               <input

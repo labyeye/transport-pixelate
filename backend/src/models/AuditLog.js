@@ -12,6 +12,8 @@ const auditSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false } },
 );
 auditSchema.index({ organization: 1, createdAt: -1 });
+// DB-03: retain audit records for 1 year before automatic TTL expiry.
+auditSchema.index({ createdAt: 1 }, { expireAfterSeconds: 365 * 86400 });
 export const AuditLog = model("AuditLog", auditSchema);
 export async function audit(req, action, entity, entityId, meta) {
   try {

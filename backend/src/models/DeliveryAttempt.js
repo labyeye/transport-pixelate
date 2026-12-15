@@ -12,9 +12,10 @@ const attemptSchema = new Schema(
     body: String,
     status: {
       type: String,
-      enum: ["queued", "sent", "failed", "skipped"],
+      enum: ["queued", "processing", "sent", "failed", "skipped"],
       default: "queued",
     },
+    claimedAt: Date,
     provider: String,
     providerMessageId: String,
     error: String,
@@ -26,6 +27,8 @@ const attemptSchema = new Schema(
   { timestamps: true },
 );
 attemptSchema.index({ organization: 1, createdAt: -1 });
+// DB-03: prune notification delivery attempts after 90 days.
+attemptSchema.index({ createdAt: 1 }, { expireAfterSeconds: 90 * 86400 });
 attemptSchema.index({ status: 1, nextRetryAt: 1 });
 attemptSchema.index(
   { organization: 1, channel: 1, to: 1, dedupeKey: 1 },

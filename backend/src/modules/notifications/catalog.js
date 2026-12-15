@@ -21,6 +21,14 @@ export const EVENTS = {
     title: "Trip {{tripNumber}} starts soon",
     body: "Trip {{tripNumber}} ({{route}}) departs at {{time}} and has not started yet.",
   },
+  trip_missed: {
+    label: "Trip missed / overdue start",
+    severity: "warning",
+    channels: ["in_app", "sms", "whatsapp"],
+    roles: STAFF,
+    title: "Missed departure: {{tripNumber}}",
+    body: "Trip {{tripNumber}} ({{route}}) was scheduled for {{time}} and has not started.",
+  },
   trip_started: {
     label: "Trip started",
     severity: "info",
@@ -44,6 +52,14 @@ export const EVENTS = {
     roles: STAFF,
     title: "EMERGENCY: {{vehicle}} ({{tripNumber}})",
     body: "{{driver}} reported an emergency on trip {{tripNumber}}. {{reason}} Call them now.",
+  },
+  passenger_left_on_board: {
+    label: "Passenger still on board",
+    severity: "critical",
+    channels: ["in_app", "email", "sms"],
+    roles: STAFF,
+    title: "ALERT: Child still on board ({{tripNumber}})",
+    body: "Trip {{tripNumber}} tried to complete with passenger(s) still on board: {{passengers}}.",
   },
   trip_cancelled: {
     label: "Trip cancelled",

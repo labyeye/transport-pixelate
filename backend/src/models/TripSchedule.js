@@ -28,5 +28,6 @@ const scheduleSchema = new Schema(
   },
   { timestamps: true },
 );
+scheduleSchema.index({ organization: 1, archivedAt: 1 });
 
 export const TripSchedule = model("TripSchedule", scheduleSchema);

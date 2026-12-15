@@ -12,11 +12,13 @@ import { EMAIL_RE, Field, PasswordInput } from "@/components/common/AuthFields";
 
 // Sign-in only. Creating an account lives on /register, then the onboarding wizard (same flow as NestHR).
 export default function AuthPage() {
-  const { user, login } = useAuth();
+  const { user, login, loginWith2FA } = useAuth();
   const navigate = useNavigate();
   const [f, setF] = useState({ email: "", password: "" });
   const [touched, setTouched] = useState({});
   const [showPw, setShowPw] = useState(false);
+  const [tempToken, setTempToken] = useState(null);
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   if (user) return <Navigate to="/" replace />;
@@ -32,13 +34,34 @@ export default function AuthPage() {
   };
   const submit = async (e) => {
     e.preventDefault();
+    if (tempToken) {
+      if (!/^\d{6}$/.test(code.trim())) {
+        setError("Enter the 6-digit authenticator code");
+        return;
+      }
+      setBusy(true);
+      try {
+        await loginWith2FA(tempToken, code.trim());
+        navigate("/");
+      } catch (e2) {
+        setError(errMsg(e2));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     if (Object.keys(errors).length) {
       setTouched({ email: true, password: true });
       return;
     }
     setBusy(true);
     try {
-      await login(f.email.trim(), f.password);
+      const r = await login(f.email.trim(), f.password);
+      if (r?.requires2FA) {
+        setTempToken(r.tempToken);
+        setCode("");
+        return;
+      }
       navigate("/");
     } catch (e2) {
       setError(errMsg(e2));
@@ -50,8 +73,12 @@ export default function AuthPage() {
   return (
     <AuthShell>
       <div className="mb-8">
-        <h2 className="text-2xl sm:text-3xl font-display font-bold text-black">Welcome back</h2>
-        <p className="text-sm text-gray-500 mt-1 font-medium">Sign in to your workspace</p>
+        <h2 className="text-2xl sm:text-3xl font-display font-bold text-black">
+          {tempToken ? "Two-Factor Authentication" : "Welcome back"}
+        </h2>
+        <p className="text-sm text-gray-500 mt-1 font-medium">
+          {tempToken ? "Enter the 6-digit code from your authenticator app" : "Sign in to your workspace"}
+        </p>
       </div>
       {error && (
         <div
@@ -63,6 +90,37 @@ export default function AuthPage() {
         </div>
       )}
       <form onSubmit={submit} noValidate className="space-y-5">
+        {tempToken ? (
+          <>
+            <Field label="Authenticator Code" htmlFor="tfaCode">
+              <input
+                id="tfaCode"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                autoFocus
+                className={`${authInput} tracking-[0.4em] text-center font-mono text-lg`}
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  setError("");
+                }}
+                placeholder="000000"
+              />
+            </Field>
+            <button type="submit" disabled={busy || code.length !== 6} className={authButton}>
+              {busy ? "Verifying…" : <>Verify &amp; Sign In <ArrowRight className="w-4 h-4" /></>}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setTempToken(null); setCode(""); setError(""); }}
+              className="w-full text-xs font-bold text-[#024BAB] hover:underline"
+            >
+              ← Back to sign in
+            </button>
+          </>
+        ) : (
+          <>
         <Field label="Email" htmlFor="email" error={err("email")}>
           <input
             id="email"
@@ -105,6 +163,8 @@ export default function AuthPage() {
             </>
           )}
         </button>
+          </>
+        )}
       </form>
       <div className="mt-6 pt-6 border-t-2 border-black/10 text-center">
         <p className="text-xs text-gray-500">

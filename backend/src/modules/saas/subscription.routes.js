@@ -3,6 +3,7 @@ import { z } from "zod";
 import { Vehicle } from "../../models/Vehicle.js";
 import { Organization } from "../../models/Organization.js";
 import { SubscriptionInvoice } from "../../models/SubscriptionInvoice.js";
+import { SubscriptionOrder } from "../../models/SubscriptionOrder.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import { ah } from "../../utils/asyncHandler.js";
@@ -12,13 +13,14 @@ import {
   razorpay,
   verifyCheckoutSignature,
 } from "../billing/billing.service.js";
-import { TIERS, GST_RATE, FEATURES, calculatePricing } from "./pricing.js";
+import { TIERS, GST_RATE, FEATURES } from "./pricing.js";
 import {
   ensureSubscription,
   evaluate,
   featuresFor,
   findOffer,
-  activateFromPending,
+  quotePlanForOrg,
+  activateSubscriptionOrder,
 } from "./subscription.service.js";
 
 // The Nest platform subscription (what the organization pays us). Not to be confused with
@@ -92,10 +94,13 @@ r.post(
   ah(async (req, res) => {
     const b = req.body;
     const offer = await findOffer(b.offerCode);
-    res.json({
-      success: true,
-      data: calculatePricing(b.vehicles, b.tier, b.billingCycle, offer),
+    const quote = await quotePlanForOrg(req.user.organization, {
+      vehicles: b.vehicles,
+      tier: b.tier,
+      billingCycle: b.billingCycle,
+      offer,
     });
+    res.json({ success: true, data: quote });
   }),
 );
 
@@ -116,12 +121,31 @@ r.post(
         `You already have ${used} active vehicles; choose at least ${used} or archive some first`,
       );
     const offer = await findOffer(b.offerCode);
-    const p = calculatePricing(b.vehicles, b.tier, b.billingCycle, offer);
+    const p = await quotePlanForOrg(req.user.organization, {
+      vehicles: b.vehicles,
+      tier: b.tier,
+      billingCycle: b.billingCycle,
+      offer,
+    });
     const sub = await ensureSubscription(req.user.organization);
     const order = await razorpay.createOrder({
       amount: p.total,
       currency: "INR",
       receipt: `sub_${String(sub._id).slice(-12)}_${Date.now() % 1e7}`,
+    });
+    await SubscriptionOrder.create({
+      organization: req.user.organization,
+      orderId: order.id,
+      kind: p.kind ?? "renewal",
+      tier: b.tier,
+      vehicles: b.vehicles,
+      billingCycle: b.billingCycle,
+      offerCode: offer?.code,
+      bonusMonths: p.bonusMonths,
+      amount: p.total,
+      subtotal: p.subtotal,
+      gstAmount: p.gstAmount,
+      rate: p.rate,
     });
     sub.pending = {
       orderId: order.id,
@@ -166,8 +190,11 @@ r.post(
     const sub = await ensureSubscription(req.user.organization);
     if (sub.razorpayPaymentId === b.razorpay_payment_id)
       return res.json({ success: true, data: await view(req) });
-    if (!sub.pending?.orderId || sub.pending.orderId !== b.razorpay_order_id)
-      throw badRequest("No matching pending order");
+    const ord = await SubscriptionOrder.findOne({
+      organization: req.user.organization,
+      orderId: b.razorpay_order_id,
+    });
+    if (!ord) throw badRequest("No matching pending order");
     if (
       !verifyCheckoutSignature(
         b.razorpay_order_id,
@@ -179,15 +206,19 @@ r.post(
     // The signature proves the checkout happened; the amount is read back from Razorpay, never the browser.
     const pay = await razorpay.fetchPayment(b.razorpay_payment_id);
     if (
-      pay.order_id !== sub.pending.orderId ||
-      pay.amount !== sub.pending.amount ||
+      pay.order_id !== ord.orderId ||
+      pay.amount !== ord.amount ||
       !["captured", "authorized"].includes(pay.status)
     )
       throw badRequest("Payment does not match the order");
-    await activateFromPending(sub, b.razorpay_payment_id);
-    await audit(req, "subscription.activated", "Subscription", sub.id, {
-      tier: sub.tier,
-      vehicles: sub.vehicleLimit,
+    const updatedSub = await activateSubscriptionOrder(
+      req.user.organization,
+      ord.orderId,
+      b.razorpay_payment_id,
+    );
+    await audit(req, "subscription.activated", "Subscription", updatedSub.id, {
+      tier: updatedSub.tier,
+      vehicles: updatedSub.vehicleLimit,
     });
     res.json({ success: true, data: await view(req) });
   }),

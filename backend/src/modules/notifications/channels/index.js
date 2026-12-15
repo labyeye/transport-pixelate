@@ -73,28 +73,47 @@ const sms = {
   },
 };
 
-// WhatsApp Business Cloud API. Business-initiated messages outside the 24h window need pre-approved
-// templates; this adapter sends plain text, so it only reaches users in an open conversation until
-// template support is added and tested with a real account.
+// WhatsApp Business Cloud API. Uses approved template messages when configured (e.g.
+// WHATSAPP_TEMPLATE_EMERGENCY, WHATSAPP_TEMPLATE_TRIP_DELAYED, or WHATSAPP_DEFAULT_TEMPLATE),
+// which delivers outside the 24-hour customer service window; falls back to text when not set.
 const whatsapp = {
   key: "whatsapp",
   label: "WhatsApp (Meta Cloud API)",
   configured: () => !!(env("WHATSAPP_PHONE_ID") && env("WHATSAPP_TOKEN")),
-  async send({ to, body }) {
+  async send({ to, body, event }) {
+    const envKey = event ? `WHATSAPP_TEMPLATE_${String(event).toUpperCase()}` : null;
+    const templateName = (envKey && env(envKey)) || env("WHATSAPP_DEFAULT_TEMPLATE");
+    const payload = templateName
+      ? {
+          messaging_product: "whatsapp",
+          to: to.replace(/\D/g, ""),
+          type: "template",
+          template: {
+            name: templateName,
+            language: { code: env("WHATSAPP_TEMPLATE_LANG") || "en" },
+            components: [
+              {
+                type: "body",
+                parameters: [{ type: "text", text: String(body || "").slice(0, 900) }],
+              },
+            ],
+          },
+        }
+      : {
+          messaging_product: "whatsapp",
+          to: to.replace(/\D/g, ""),
+          type: "text",
+          text: { body },
+        };
     const res = await fetchImpl(
-      `https://graph.facebook.com/v19.0/${env("WHATSAPP_PHONE_ID")}/messages`,
+      `https://graph.facebook.com/v20.0/${env("WHATSAPP_PHONE_ID")}/messages`,
       {
         method: "POST",
         headers: {
           Authorization: `Bearer ${env("WHATSAPP_TOKEN")}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          to: to.replace(/\D/g, ""),
-          type: "text",
-          text: { body },
-        }),
+        body: JSON.stringify(payload),
       },
     );
     const j = await res.json().catch(() => ({}));

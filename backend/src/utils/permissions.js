@@ -75,19 +75,17 @@ export const ROLE_PERMISSIONS = {
     "maintenance:read",
     "reports:read",
   ],
-  // Drivers/attendants may only operate trips they are assigned to (enforced in the events module).
+  // Drivers/attendants may only view/operate trips assigned to them (per-trip manifest via trips:operate).
   driver: [
     "trips:read",
     "routes:read",
     "trips:operate",
-    "passengers:read",
     "requests:create",
   ],
   attendant: [
     "trips:read",
     "routes:read",
     "trips:operate",
-    "passengers:read",
     "requests:create",
   ],
   viewer: readOnly,

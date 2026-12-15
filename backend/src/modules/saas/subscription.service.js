@@ -1,12 +1,22 @@
 import { onSubscriptionPaid } from "../credits/credits.service.js";
 import { Subscription } from "../../models/Subscription.js";
+import { SubscriptionOrder } from "../../models/SubscriptionOrder.js";
 import { Vehicle } from "../../models/Vehicle.js";
 import { OfferCode } from "../../models/OfferCode.js";
 import { SubscriptionInvoice } from "../../models/SubscriptionInvoice.js";
 import { nextSeq } from "../../models/Counter.js";
 import { Types } from "mongoose";
 import { badRequest, conflict, HttpError } from "../../utils/errors.js";
-import { FEATURES, GRACE_DAYS, TRIAL_DAYS, TRIAL_VEHICLES } from "./pricing.js";
+import { withResourceLocks, withTransaction } from "../../utils/withTransaction.js";
+import {
+  FEATURES,
+  GST_RATE,
+  GRACE_DAYS,
+  TIERS,
+  TRIAL_DAYS,
+  TRIAL_VEHICLES,
+  calculatePricing,
+} from "./pricing.js";
 
 const DAY = 86_400_000;
 export const addMonths = (d, n) => {
@@ -120,6 +130,128 @@ async function createInvoice(sub, p, paymentId) {
   } catch (e) {
     console.error("[subscription] invoice:", e.message);
   }
+}
+
+const TIER_RANK = { basic: 1, pro: 2 };
+
+export async function quotePlanForOrg(
+  org,
+  { vehicles, tier, billingCycle = "monthly", offer = null },
+  now = new Date(),
+) {
+  const base = calculatePricing(vehicles, tier, billingCycle, offer);
+  const sub = await ensureSubscription(org);
+  const isPaidActive =
+    !sub.isTrial &&
+    sub.paymentStatus === "completed" &&
+    sub.renewalDate &&
+    sub.renewalDate > now;
+  const isUpgrade =
+    isPaidActive &&
+    (TIER_RANK[tier] > TIER_RANK[sub.tier] || vehicles > sub.vehicleLimit);
+  if (!isUpgrade) {
+    return { ...base, kind: "renewal" };
+  }
+  const remainingDays = Math.max(0, (sub.renewalDate - now) / DAY);
+  const remainingMonths = remainingDays / 30;
+  const oldRate = sub.ratePerVehicle ?? TIERS[sub.tier].rate();
+  const oldCredit = Math.round(oldRate * sub.vehicleLimit * remainingMonths);
+  const newRemaining = Math.round(base.rate * vehicles * remainingMonths);
+  const subtotal = Math.max(100, newRemaining - oldCredit);
+  const gstAmount = Math.round((subtotal * GST_RATE) / 100);
+  return {
+    ...base,
+    kind: "upgrade",
+    subtotal,
+    gstAmount,
+    total: subtotal + gstAmount,
+    proration: {
+      remainingDays: Math.ceil(remainingDays),
+      credit: oldCredit,
+      newCost: newRemaining,
+    },
+  };
+}
+
+export async function activateSubscriptionOrder(org, orderId, paymentId) {
+  return withResourceLocks([`${org}:subscription`], async () => {
+    const result = await withTransaction(async (session) => {
+      const ord = await SubscriptionOrder.findOneAndUpdate(
+        { organization: org, orderId, status: { $ne: "paid" } },
+        { status: "paid", razorpayPaymentId: paymentId, paidAt: new Date() },
+        { new: true, ...(session ? { session } : {}) },
+      );
+      const subQ = Subscription.findOne({ organization: org });
+      if (session) subQ.session(session);
+      const sub = await subQ;
+      if (!ord) {
+        const existingPaid = await SubscriptionOrder.findOne({
+          organization: org,
+          orderId,
+          razorpayPaymentId: paymentId,
+          status: "paid",
+        });
+        if (existingPaid || sub?.razorpayPaymentId === paymentId) {
+          return { sub, ord: existingPaid, alreadyActive: true };
+        }
+        throw badRequest("No matching pending order");
+      }
+      if (!sub || sub.razorpayPaymentId === paymentId) {
+        return { sub, ord, alreadyActive: true };
+      }
+
+      const now = new Date();
+      const isMidPeriodUpgrade =
+        ord.kind === "upgrade" &&
+        !sub.isTrial &&
+        sub.paymentStatus === "completed" &&
+        sub.renewalDate &&
+        sub.renewalDate > now;
+
+      const base =
+        !sub.isTrial && sub.renewalDate && sub.renewalDate > now
+          ? sub.renewalDate
+          : now;
+      sub.tier = ord.tier;
+      sub.vehicleLimit = ord.vehicles;
+      if (!isMidPeriodUpgrade) {
+        sub.billingCycle = ord.billingCycle;
+        sub.startDate = now;
+        sub.renewalDate = addMonths(
+          base,
+          (ord.billingCycle === "yearly" ? 12 : 1) + (ord.bonusMonths || 0),
+        );
+      }
+      sub.isTrial = false;
+      sub.status = "active";
+      sub.paymentStatus = "completed";
+      sub.ratePerVehicle = ord.rate;
+      sub.subtotal = ord.subtotal;
+      sub.gstAmount = ord.gstAmount;
+      sub.amountPaid = ord.amount;
+      sub.offerCode = ord.offerCode;
+      sub.bonusMonths = ord.bonusMonths || 0;
+      sub.razorpayOrderId = ord.orderId;
+      sub.razorpayPaymentId = paymentId;
+      if (sub.pending?.orderId === ord.orderId) sub.pending = undefined;
+      await sub.save(session ? { session } : {});
+      return { sub, ord, alreadyActive: false };
+    });
+
+    if (!result.alreadyActive && result.ord) {
+      await createInvoice(result.sub, result.ord.toObject(), paymentId);
+      if (result.ord.offerCode)
+        await OfferCode.updateOne(
+          { code: result.ord.offerCode },
+          { $inc: { usedCount: 1 } },
+        );
+      onSubscriptionPaid(result.sub.organization, {
+        amountPaid: result.ord.amount,
+        refId: paymentId,
+      }).catch((e) => console.error("[credits] bonus:", e.message));
+    }
+    return result.sub;
+  });
 }
 
 export async function activateFromPending(sub, paymentId) {

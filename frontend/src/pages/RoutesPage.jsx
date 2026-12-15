@@ -17,6 +17,7 @@ import { FilterSelect, SearchInput } from "@/components/common/SearchInput";
 import { DataTable, EmptyState } from "@/components/common/DataTable";
 import { ConfirmationDialog, Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { RouteMap } from "@/components/common/RouteMap";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -69,15 +70,6 @@ function RouteForm({ route, onClose }) {
     })),
   );
   const [error, setError] = useState("");
-  const vehicles = useQuery({
-    queryKey: ["vehicles", "pick"],
-    queryFn: async () => (await get("/vehicles", { limit: 100 })).data,
-  });
-  const drivers = useQuery({
-    queryKey: ["drivers", "assignable"],
-    queryFn: async () =>
-      (await get("/drivers", { limit: 100, staffRole: "driver" })).data,
-  });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const setStop = (i, k, v) =>
     setStops(stops.map((s, j) => (j === i ? { ...s, [k]: v } : s)));
@@ -222,32 +214,27 @@ function RouteForm({ route, onClose }) {
             />
           </Field>
           <Field label="Vehicle">
-            <select
-              className={inputCls}
+            <AsyncSelect
+              endpoint="/vehicles"
               value={f.assignedVehicle}
-              onChange={set("assignedVehicle")}
-            >
-              <option value="">— None —</option>
-              {vehicles.data?.map((v) => (
-                <option key={v._id} value={v._id}>
-                  {v.registrationNumber}
-                </option>
-              ))}
-            </select>
+              initialLabel={route?.assignedVehicle?.registrationNumber ?? ""}
+              placeholder="— None —"
+              clearLabel="— None —"
+              getLabel={(v) => v.registrationNumber}
+              onChange={(val) => setF((p) => ({ ...p, assignedVehicle: val }))}
+            />
           </Field>
           <Field label="Driver">
-            <select
-              className={inputCls}
+            <AsyncSelect
+              endpoint="/drivers"
+              params={{ staffRole: "driver" }}
               value={f.assignedDriver}
-              onChange={set("assignedDriver")}
-            >
-              <option value="">— None —</option>
-              {drivers.data?.map((d) => (
-                <option key={d._id} value={d._id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
+              initialLabel={route?.assignedDriver?.name ?? ""}
+              placeholder="— None —"
+              clearLabel="— None —"
+              getLabel={(d) => d.name}
+              onChange={(val) => setF((p) => ({ ...p, assignedDriver: val }))}
+            />
           </Field>
         </div>
         <div>

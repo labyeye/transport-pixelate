@@ -36,10 +36,50 @@ const userSchema = new Schema(
     status: { type: String, enum: ["active", "inactive"], default: "active" },
     // Bumped on logout / password change; refresh tokens carry it and are rejected on mismatch.
     tokenVersion: { type: Number, default: 0 },
+    refreshSessions: {
+      type: [
+        new Schema(
+          {
+            jtiHash: { type: String, required: true },
+            family: { type: String, required: true },
+            expiresAt: { type: Date, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+      select: false,
+    },
+    termsAcceptedAt: Date,
+    termsVersion: String,
     failedLogins: { type: Number, default: 0 },
     lockedUntil: Date,
     lastLoginAt: Date,
   },
   { timestamps: true },
 );
+
+userSchema.pre("save", function clearPhoneVerifiedOnChange() {
+  if (this.isModified("phone")) {
+    this.phoneVerified = false;
+    this.phoneOtpHash = undefined;
+    this.phoneOtpExpires = undefined;
+    this.loginOtpHash = undefined;
+    this.loginOtpExpires = undefined;
+    this.loginOtpFails = 0;
+  }
+});
+
+// DB-03: prevent two verified accounts in the same organization from sharing a phone number.
+userSchema.index(
+  { organization: 1, phone: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      phone: { $type: "string" },
+      phoneVerified: true,
+    },
+  },
+);
+
 export const User = model("User", userSchema);

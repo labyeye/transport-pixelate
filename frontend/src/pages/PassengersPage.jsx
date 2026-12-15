@@ -1,12 +1,17 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Link2, Pencil, Plus, UserRound, X } from "lucide-react";
+import { Archive, Link2, Pencil, Plus, Upload, UserRound, X } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
-import { PageHeader, PrimaryButton } from "@/components/common/PageHeader";
+import {
+  PageHeader,
+  PrimaryButton,
+  SecondaryButton,
+} from "@/components/common/PageHeader";
 import { FilterSelect, SearchInput } from "@/components/common/SearchInput";
 import { DataTable, EmptyState } from "@/components/common/DataTable";
 import { ConfirmationDialog, Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { del, get, post, put } from "@/services/api";
@@ -142,19 +147,133 @@ function PassengerForm({ passenger, onClose }) {
   );
 }
 
+function parsePassengerCsv(text) {
+  const lines = String(text)
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (!lines.length) return [];
+  const splitRow = (line) => {
+    const out = [];
+    let cur = "";
+    let q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') q = !q;
+      else if (ch === "," && !q) {
+        out.push(cur.trim());
+        cur = "";
+      } else cur += ch;
+    }
+    out.push(cur.trim());
+    return out;
+  };
+  const first = splitRow(lines[0]).map((h) => h.toLowerCase());
+  const hasHeader = first.includes("name");
+  const headers = hasHeader
+    ? first
+    : ["name", "kind", "identifier", "grade", "phone", "guardianname", "guardianphone"];
+  const start = hasHeader ? 1 : 0;
+  return lines.slice(start).map((line) => {
+    const cols = splitRow(line);
+    const getCol = (k) => {
+      const i = headers.indexOf(k);
+      return i >= 0 ? cols[i] ?? "" : "";
+    };
+    return {
+      name: getCol("name"),
+      kind: getCol("kind") || "student",
+      identifier: getCol("identifier") || undefined,
+      grade: getCol("grade") || undefined,
+      phone: getCol("phone") || undefined,
+      guardianName: getCol("guardianname") || getCol("guardian_name") || undefined,
+      guardianPhone: getCol("guardianphone") || getCol("guardian_phone") || undefined,
+    };
+  });
+}
+
+function CsvImportDialog({ onClose }) {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const [csv, setCsv] = useState(
+    "name,kind,identifier,grade,phone,guardianName,guardianPhone\n",
+  );
+  const [error, setError] = useState("");
+  const rows = parsePassengerCsv(csv);
+  const mut = useMutation({
+    mutationFn: () => post("/passengers/import", { rows }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["passengers"] });
+      toast({
+        title: `Imported ${r.data.inserted} passenger(s)`,
+        description: r.data.skipped ? `${r.data.skipped} skipped` : undefined,
+        variant: "success",
+      });
+      onClose();
+    },
+    onError: (e) => setError(errMsg(e)),
+  });
+  return (
+    <Modal title="Import passengers (CSV)" onClose={onClose} wide>
+      <div className="space-y-3">
+        {error && (
+          <div
+            role="alert"
+            className="border-2 border-[#EF4444] bg-red-50 p-2.5 text-sm font-semibold text-red-700"
+          >
+            {error}
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground font-medium">
+          Columns: <code>name,kind,identifier,grade,phone,guardianName,guardianPhone</code>
+        </p>
+        <input
+          type="file"
+          accept=".csv,text/csv"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (file) setCsv(await file.text());
+          }}
+          className="text-xs font-semibold"
+        />
+        <textarea
+          rows={6}
+          className={`${inputCls} font-mono text-xs`}
+          value={csv}
+          onChange={(e) => setCsv(e.target.value)}
+        />
+        <p className="text-xs font-semibold">
+          {rows.length} row(s) ready to import
+        </p>
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="border-2 border-black bg-white px-4 py-2 text-sm font-bold"
+          >
+            Cancel
+          </button>
+          <PrimaryButton
+            disabled={!rows.length || mut.isPending}
+            onClick={() => mut.mutate()}
+          >
+            {mut.isPending ? "Importing..." : `Import ${rows.length}`}
+          </PrimaryButton>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function AssignDialog({ passenger, onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const routes = useQuery({
-    queryKey: ["routes", "pick"],
-    queryFn: async () => (await get("/routes", { limit: 100 })).data,
-  });
   const [route, setRoute] = useState("");
+  const [routeObj, setRouteObj] = useState(null);
   const [pickupStop, setPickup] = useState("");
   const [dropStop, setDrop] = useState("");
   const [error, setError] = useState("");
-  const selected = routes.data?.find((r) => r._id === route);
-  const stops = selected?.stops.filter((s) => s.active) ?? [];
+  const stops = routeObj?.stops?.filter((s) => s.active) ?? [];
   const refresh = () => qc.invalidateQueries({ queryKey: ["passengers"] });
   const save = useMutation({
     mutationFn: () =>
@@ -209,22 +328,18 @@ function AssignDialog({ passenger, onClose }) {
       )}
       <div className="space-y-3">
         <Field label="Route">
-          <select
-            className={inputCls}
+          <AsyncSelect
+            endpoint="/routes"
             value={route}
-            onChange={(e) => {
-              setRoute(e.target.value);
+            placeholder="Search route..."
+            getLabel={(r) => `${r.code} · ${r.name}`}
+            onChange={(val, item) => {
+              setRoute(val);
+              setRouteObj(item);
               setPickup("");
               setDrop("");
             }}
-          >
-            <option value="">Select…</option>
-            {routes.data?.map((r) => (
-              <option key={r._id} value={r._id}>
-                {r.code} · {r.name}
-              </option>
-            ))}
-          </select>
+          />
         </Field>
         <Field label="Pickup stop">
           <select
@@ -285,12 +400,17 @@ export default function PassengersPage() {
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState("");
+  const [sortBy, setSortBy] = useState("name");
+  const [sortDir, setSortDir] = useState("asc");
+  const [selectedIds, setSelectedIds] = useState(new Set());
+  const [importing, setImporting] = useState(false);
   const [form, setForm] = useState(null);
   const [assign, setAssign] = useState(null);
   const [archive, setArchive] = useState(null);
   const { data, isLoading, error } = useQuery({
-    queryKey: ["passengers", page, search, kind],
-    queryFn: () => get("/passengers", { page, limit: 15, search, kind }),
+    queryKey: ["passengers", page, search, kind, sortBy, sortDir],
+    queryFn: () =>
+      get("/passengers", { page, limit: 15, search, kind, sortBy, sortDir }),
   });
   const archiveMut = useMutation({
     mutationFn: (id) => del(`/passengers/${id}`),
@@ -308,6 +428,41 @@ export default function PassengersPage() {
       setArchive(null);
     },
   });
+  const bulkArchiveMut = useMutation({
+    mutationFn: () =>
+      post("/passengers/bulk-archive", { ids: Array.from(selectedIds) }),
+    onSuccess: (r) => {
+      qc.invalidateQueries({ queryKey: ["passengers"] });
+      setSelectedIds(new Set());
+      toast({
+        title: `${r.data.archived} passenger(s) archived`,
+        variant: "success",
+      });
+    },
+    onError: (e) =>
+      toast({
+        title: "Cannot archive",
+        description: errMsg(e),
+        variant: "destructive",
+      }),
+  });
+  const toggleSelect = (id) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const toggleAll = (rows) =>
+    setSelectedIds((prev) => {
+      const allOn = rows.every((r) => prev.has(r._id));
+      const next = new Set(prev);
+      for (const r of rows) {
+        if (allOn) next.delete(r._id);
+        else next.add(r._id);
+      }
+      return next;
+    });
   const filtered = !!(search || kind);
   return (
     <AppLayout title="Passengers">
@@ -316,9 +471,22 @@ export default function PassengersPage() {
         subtitle="Riders and their route, pickup and drop stops"
         actions={
           canWrite && (
-            <PrimaryButton onClick={() => setForm("new")}>
-              <Plus className="w-4 h-4" /> Add passenger
-            </PrimaryButton>
+            <div className="flex flex-wrap gap-2">
+              {selectedIds.size > 0 && (
+                <SecondaryButton
+                  disabled={bulkArchiveMut.isPending}
+                  onClick={() => bulkArchiveMut.mutate()}
+                >
+                  <Archive className="w-4 h-4" /> Archive ({selectedIds.size})
+                </SecondaryButton>
+              )}
+              <SecondaryButton onClick={() => setImporting(true)}>
+                <Upload className="w-4 h-4" /> Import CSV
+              </SecondaryButton>
+              <PrimaryButton onClick={() => setForm("new")}>
+                <Plus className="w-4 h-4" /> Add passenger
+              </PrimaryButton>
+            </div>
           )
         }
       />
@@ -358,6 +526,16 @@ export default function PassengersPage() {
         rows={data?.data ?? []}
         meta={data?.meta}
         onPage={setPage}
+        sortBy={sortBy}
+        sortDir={sortDir}
+        onSort={(col, dir) => {
+          setSortBy(col);
+          setSortDir(dir);
+          setPage(1);
+        }}
+        selectedIds={canWrite ? selectedIds : undefined}
+        onToggleSelect={canWrite ? toggleSelect : undefined}
+        onToggleAll={canWrite ? toggleAll : undefined}
         empty={
           <EmptyState
             icon={UserRound}
@@ -375,6 +553,7 @@ export default function PassengersPage() {
         columns={[
           {
             header: "Name",
+            sortKey: "name",
             cell: (p) => (
               <div>
                 <p className="font-bold">{p.name}</p>
@@ -385,7 +564,7 @@ export default function PassengersPage() {
               </div>
             ),
           },
-          { header: "ID", cell: (p) => p.identifier ?? "—" },
+          { header: "ID", sortKey: "identifier", cell: (p) => p.identifier ?? "—" },
           {
             header: "Guardian",
             cell: (p) =>
@@ -447,6 +626,7 @@ export default function PassengersPage() {
           onClose={() => setForm(null)}
         />
       )}
+      {importing && <CsvImportDialog onClose={() => setImporting(false)} />}
       {assign && (
         <AssignDialog passenger={assign} onClose={() => setAssign(null)} />
       )}

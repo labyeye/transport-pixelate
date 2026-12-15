@@ -23,6 +23,7 @@ import { FilterSelect, SearchInput } from "@/components/common/SearchInput";
 import { DataTable, EmptyState } from "@/components/common/DataTable";
 import { ConfirmationDialog, Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { StatCard } from "@/components/ui/StatCard";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -57,14 +58,6 @@ function DocForm({ doc, onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const file = useRef(null);
-  const vehicles = useQuery({
-    queryKey: ["vehicles", "pick"],
-    queryFn: async () => (await get("/vehicles", { limit: 100 })).data,
-  });
-  const drivers = useQuery({
-    queryKey: ["drivers", "pick"],
-    queryFn: async () => (await get("/drivers", { limit: 100 })).data,
-  });
   const [f, setF] = useState({
     ownerType: doc?.ownerType ?? "vehicle",
     owner: doc?.owner ?? "",
@@ -158,22 +151,18 @@ function DocForm({ doc, onClose }) {
               label={f.ownerType === "vehicle" ? "Vehicle" : "Person"}
               required
             >
-              <select
+              <AsyncSelect
                 required
-                className={inputCls}
+                endpoint={f.ownerType === "vehicle" ? "/vehicles" : "/drivers"}
                 value={f.owner}
-                onChange={set("owner")}
-              >
-                <option value="">Select…</option>
-                {(f.ownerType === "vehicle"
-                  ? vehicles.data
-                  : drivers.data
-                )?.map((o) => (
-                  <option key={o._id} value={o._id}>
-                    {o.registrationNumber ?? o.name}
-                  </option>
-                ))}
-              </select>
+                placeholder={
+                  f.ownerType === "vehicle"
+                    ? "Search vehicle..."
+                    : "Search person..."
+                }
+                getLabel={(o) => o.registrationNumber ?? o.name}
+                onChange={(val) => setF((p) => ({ ...p, owner: val }))}
+              />
             </Field>
           )}
           <Field label="Document type">

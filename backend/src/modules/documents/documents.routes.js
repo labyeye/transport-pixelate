@@ -271,7 +271,6 @@ r.post(
       await storage.remove(file.storageKey); // don't leave an orphaned file behind
       throw e;
     }
-    await syncOwnerFields(doc);
     await audit(req, "document.upload", "Document", doc.id, {
       type: b.type,
       ownerType: b.ownerType,
@@ -374,7 +373,6 @@ r.put(
     }
     await doc.save();
     if (file) await storage.remove(oldKey);
-    await syncOwnerFields(doc);
     await audit(req, "document.update", "Document", doc.id);
     const { soonDays } = await soonWindow(req.user.organization);
     res.json({ success: true, data: present(doc, soonDays) });

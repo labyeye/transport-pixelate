@@ -64,6 +64,7 @@ const vehicleSchema = new Schema(
       pollution: docSub,
     },
     notes: String,
+    assignSeq: { type: Number, default: 0 },
     archivedAt: { type: Date, default: null },
   },
   { timestamps: true },

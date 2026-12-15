@@ -2,10 +2,14 @@ import { Router } from "express";
 import { z } from "zod";
 import { TripSchedule } from "../../models/TripSchedule.js";
 import { Trip } from "../../models/Trip.js";
+import { Route } from "../../models/Route.js";
+import { Vehicle } from "../../models/Vehicle.js";
+import { Driver } from "../../models/Driver.js";
 import { Organization } from "../../models/Organization.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import { ah } from "../../utils/asyncHandler.js";
+import { assertSameOrg } from "../../utils/assertSameOrg.js";
 import { badRequest, notFound } from "../../utils/errors.js";
 import { audit } from "../../models/AuditLog.js";
 import { dayOfWeek, eachDate, zonedToUtc } from "../../utils/time.js";
@@ -47,9 +51,9 @@ r.get(
       ...orgScope(req),
       archivedAt: null,
     })
-      .populate("route", "name code")
-      .populate("vehicle", "registrationNumber")
-      .populate("driver", "name")
+      .populate({ path: "route", select: "name code", match: orgScope(req) })
+      .populate({ path: "vehicle", select: "registrationNumber", match: orgScope(req) })
+      .populate({ path: "driver", select: "name", match: orgScope(req) })
       .sort({ createdAt: -1 })
       .limit(100);
     res.json({ success: true, data: items });
@@ -61,7 +65,17 @@ r.post(
   requirePermission("trips:write"),
   validate(body),
   ah(async (req, res) => {
-    await buildSnapshot(req.user.organization, req.body.route); // route must exist and be usable
+    const org = req.user.organization;
+    await assertSameOrg(org, [
+      { model: Route, id: req.body.route, label: "Route", filter: { archivedAt: null } },
+      { model: Vehicle, id: req.body.vehicle, label: "Vehicle", filter: { archivedAt: null } },
+      { model: Driver, id: req.body.driver, label: "Driver", filter: { archivedAt: null } },
+      { model: Driver, id: req.body.attendant, label: "Attendant", filter: { archivedAt: null } },
+    ]);
+    if (req.body.driver && req.body.attendant && String(req.body.driver) === String(req.body.attendant)) {
+      throw badRequest("Driver and attendant must be different people");
+    }
+    await buildSnapshot(org, req.body.route); // route must exist and be usable
     const s = await TripSchedule.create({ ...req.body, ...orgScope(req) });
     await audit(req, "schedule.create", "TripSchedule", s.id);
     res.status(201).json({ success: true, data: s });
@@ -113,6 +127,12 @@ r.post(
     if (!s) throw notFound("Schedule not found");
     if (!s.active) throw badRequest("Schedule is inactive");
     const org = req.user.organization;
+    await assertSameOrg(org, [
+      { model: Route, id: s.route, label: "Route", filter: { archivedAt: null } },
+      { model: Vehicle, id: s.vehicle, label: "Vehicle", filter: { archivedAt: null } },
+      { model: Driver, id: s.driver, label: "Driver", filter: { archivedAt: null } },
+      { model: Driver, id: s.attendant, label: "Attendant", filter: { archivedAt: null } },
+    ]);
     const tz = (await Organization.findById(org).select("timezone")).timezone;
     const created = [],
       skipped = [];

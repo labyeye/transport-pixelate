@@ -3,6 +3,8 @@ import { z } from "zod";
 import { Route } from "../../models/Route.js";
 import { Vehicle } from "../../models/Vehicle.js";
 import { Driver } from "../../models/Driver.js";
+import { PassengerAssignment } from "../../models/PassengerAssignment.js";
+import { FeePlan } from "../../models/FeePlan.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import { ah } from "../../utils/asyncHandler.js";
@@ -15,7 +17,9 @@ const r = Router();
 r.use(protect);
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm");
+const id = z.string().regex(/^[a-f\d]{24}$/i, "Invalid id");
 const stopBody = z.object({
+  _id: id.optional(),
   name: z.string().trim().min(1).max(120),
   address: z.string().trim().max(300).optional(),
   lat: z.coerce.number().min(-90).max(90),
@@ -55,6 +59,7 @@ const routeBody = z.object({
 // Stops are stored in submitted order; sequence is derived server-side so clients can't create gaps.
 const toStops = (stops) =>
   stops.map((s, i) => ({
+    ...(s._id ? { _id: s._id } : {}),
     name: s.name,
     address: s.address,
     location: { lat: s.lat, lng: s.lng },
@@ -140,18 +145,27 @@ r.get(
       const rx = new RegExp(escapeRegex(q.search), "i");
       filter.$or = [{ name: rx }, { code: rx }];
     }
-    const [items, total] = await Promise.all([
+    const [items, total, asgCounts] = await Promise.all([
       Route.find(filter)
-        .populate("assignedVehicle", "registrationNumber")
+        .populate("assignedVehicle", "registrationNumber capacity")
         .populate("assignedDriver", "name")
         .sort({ createdAt: -1 })
         .skip((q.page - 1) * q.limit)
-        .limit(q.limit),
+        .limit(q.limit)
+        .lean(),
       Route.countDocuments(filter),
+      PassengerAssignment.aggregate([
+        { $match: { ...orgScope(req), active: true } },
+        { $group: { _id: "$route", count: { $sum: 1 } } },
+      ]),
     ]);
+    const occ = new Map(asgCounts.map((c) => [String(c._id), c.count]));
     res.json({
       success: true,
-      data: items,
+      data: items.map((item) => ({
+        ...item,
+        occupancy: occ.get(String(item._id)) ?? 0,
+      })),
       meta: meta(q.page, q.limit, total),
     });
   }),
@@ -225,9 +239,30 @@ r.put(
       throw conflict("An active route needs at least 2 active stops");
     const refs = await resolveRefs(req, b);
     const { stops, assignedVehicle, assignedDriver, ...rest } = b;
+    const prevNames = new Map(route.stops.map((s) => [String(s._id), s.name]));
     route.set({ ...rest, ...refs, stops: toStops(stops) });
     route.version += 1; // trips created later snapshot this version; existing trips keep theirs
     await route.save();
+    // BL-10: keep stop name snapshots synced by stable stop _id when stops are renamed
+    for (const s of route.stops) {
+      const oldName = prevNames.get(String(s._id));
+      if (oldName && oldName !== s.name) {
+        await Promise.all([
+          PassengerAssignment.updateMany(
+            { ...orgScope(req), route: route._id, pickupStopId: s._id },
+            { pickupStop: s.name },
+          ),
+          PassengerAssignment.updateMany(
+            { ...orgScope(req), route: route._id, dropStopId: s._id },
+            { dropStop: s.name },
+          ),
+          FeePlan.updateMany(
+            { ...orgScope(req), route: route._id, stopId: s._id },
+            { stopName: s.name },
+          ),
+        ]);
+      }
+    }
     routeChanged(route);
     await audit(req, "route.update", "Route", route.id, {
       version: route.version,

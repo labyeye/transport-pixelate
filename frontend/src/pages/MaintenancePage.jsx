@@ -9,6 +9,7 @@ import { StatusBadge } from "@/components/common/StatusBadge";
 import { AttachButton, Attachments } from "@/components/common/Attachments";
 import { Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { AsyncSelect } from "@/components/common/AsyncSelect";
 import { StatCard } from "@/components/ui/StatCard";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
@@ -56,10 +57,6 @@ const d = (v) => (v ? String(v).slice(0, 10) : "");
 function MaintForm({ onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
-  const vehicles = useQuery({
-    queryKey: ["vehicles", "pick"],
-    queryFn: async () => (await get("/vehicles", { limit: 100 })).data,
-  });
   const [f, setF] = useState({
     vehicle: "",
     type: "repair",
@@ -107,19 +104,14 @@ function MaintForm({ onClose }) {
         )}
         <div className="grid sm:grid-cols-2 gap-3">
           <Field label="Vehicle" required>
-            <select
+            <AsyncSelect
               required
-              className={inputCls}
+              endpoint="/vehicles"
               value={f.vehicle}
-              onChange={set("vehicle")}
-            >
-              <option value="">Select…</option>
-              {vehicles.data?.map((v) => (
-                <option key={v._id} value={v._id}>
-                  {v.registrationNumber}
-                </option>
-              ))}
-            </select>
+              placeholder="Search vehicle..."
+              getLabel={(v) => v.registrationNumber}
+              onChange={(val) => setF((p) => ({ ...p, vehicle: val }))}
+            />
           </Field>
           <Field label="Type">
             <select className={inputCls} value={f.type} onChange={set("type")}>

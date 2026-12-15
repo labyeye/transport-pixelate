@@ -38,6 +38,8 @@ const PERMS = [
   "tracking:write",
   "expenses:approve",
   "documents:verify",
+  "billing:read",
+  "billing:write",
   "settings:write",
   "requests:create",
   "requests:review",

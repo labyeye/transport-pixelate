@@ -2,6 +2,9 @@ import { Router } from "express";
 import { z } from "zod";
 import { Driver, DRIVER_STATUSES } from "../../models/Driver.js";
 import { Vehicle } from "../../models/Vehicle.js";
+import { Trip, ACTIVE_STATUSES } from "../../models/Trip.js";
+import { Route } from "../../models/Route.js";
+import { User } from "../../models/User.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import { ah } from "../../utils/asyncHandler.js";
@@ -143,6 +146,37 @@ r.put(
     res.json({ success: true, data: d });
   }),
 );
+/** Shared BL-12 future commitments guard returning active trip numbers and default routes. */
+async function assertNoCommitments(org, driverId, actionLabel) {
+  const [trips, routes] = await Promise.all([
+    Trip.find({
+      organization: org,
+      $or: [{ driver: driverId }, { attendant: driverId }],
+      status: { $in: ACTIVE_STATUSES },
+    })
+      .select("tripNumber scheduledDate status")
+      .limit(20)
+      .lean(),
+    Route.find({
+      organization: org,
+      assignedDriver: driverId,
+      archivedAt: null,
+    })
+      .select("code name")
+      .limit(10)
+      .lean(),
+  ]);
+  if (trips.length || routes.length) {
+    const parts = [];
+    if (trips.length) parts.push(`trips ${trips.map((t) => t.tripNumber).join(", ")}`);
+    if (routes.length) parts.push(`routes ${routes.map((rt) => rt.code).join(", ")}`);
+    throw conflict(
+      `Reassign before ${actionLabel}: linked to ${parts.join("; ")}`,
+      { code: "FUTURE_COMMITMENTS", trips, routes },
+    );
+  }
+}
+
 r.patch(
   "/:id/status",
   requirePermission("drivers:write"),
@@ -167,6 +201,9 @@ r.patch(
       if (onTrip)
         throw conflict("Driver is on a trip; complete the trip first");
     }
+    if (["on_leave", "suspended", "inactive"].includes(next)) {
+      await assertNoCommitments(req.user.organization, d._id, `marking ${next.replace("_", " ")}`);
+    }
     d.status = next;
     await d.save();
     await audit(req, "driver.status", "Driver", d.id, { status: next });
@@ -185,9 +222,18 @@ r.delete(
     if (!d) throw notFound("Driver not found");
     if (d.assignedVehicle)
       throw conflict("Unassign the vehicle before archiving this driver");
+    await assertNoCommitments(req.user.organization, d._id, "archiving");
+    const linkedUser = d.user;
     d.archivedAt = new Date();
     d.status = "inactive";
+    d.user = null;
     await d.save();
+    if (linkedUser) {
+      await User.updateOne(
+        { _id: linkedUser, ...orgScope(req) },
+        { status: "inactive", $inc: { tokenVersion: 1 }, $set: { refreshSessions: [] } },
+      );
+    }
     await audit(req, "driver.archive", "Driver", d.id);
     res.json({ success: true });
   }),

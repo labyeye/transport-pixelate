@@ -1,32 +1,33 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { useEffect } from "react";
+
 export function Modal({ title, onClose, children, wide }) {
-  useEffect(() => {
-    const h = (e) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", h);
-    return () => window.removeEventListener("keydown", h);
-  }, [onClose]);
   return (
-    <div
-      className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        className={`rounded-lg overflow-hidden border-2 border-black bg-white w-full ${wide ? "max-w-2xl" : "max-w-md"} max-h-[90vh] flex flex-col`}
-        style={{ animation: "page-fade-in 0.2s ease-out both" }}
-      >
-        <div className="flex items-center justify-between px-5 py-3 border-b-2 border-black bg-[#024BAB]">
-          <h3 className="font-bold text-white">{title}</h3>
-          <button onClick={onClose} aria-label="Close" className="text-white">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <div className="p-5 overflow-auto">{children}</div>
-      </div>
-    </div>
+    <DialogPrimitive.Root open onOpenChange={(open) => !open && onClose()}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          onEscapeKeyDown={onClose}
+          onPointerDownOutside={onClose}
+          className={`fixed left-1/2 top-1/2 z-[61] -translate-x-1/2 -translate-y-1/2 rounded-lg overflow-hidden border-2 border-black bg-white w-[calc(100%-2rem)] ${wide ? "max-w-2xl" : "max-w-md"} max-h-[90vh] flex flex-col focus:outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=open]:zoom-in-95`}
+        >
+          <div className="flex items-center justify-between px-5 py-3 border-b-2 border-black bg-[#024BAB]">
+            <DialogPrimitive.Title className="font-bold text-white">
+              {title}
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Close
+              onClick={onClose}
+              aria-label="Close"
+              className="text-white"
+            >
+              <X className="w-4 h-4" />
+            </DialogPrimitive.Close>
+          </div>
+          <div className="p-5 overflow-auto">{children}</div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 export function ConfirmationDialog({
