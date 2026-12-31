@@ -464,6 +464,9 @@ function Organization() {
         currency: v.currency,
         timezone: v.timezone,
         gpsRetentionDays: Number(v.gpsRetentionDays),
+        gstNumber: v.gstNumber ?? "",
+        phone: v.phone ?? "",
+        address: v.address ?? "",
         modules: v.modules,
       }),
     onSuccess: () => {
@@ -498,7 +501,7 @@ function Organization() {
             value={v.category}
             onChange={(e) => set("category", e.target.value)}
           >
-            {["school", "employee", "institution", "contractor", "other"].map(
+            {["school", "employee", "institution", "contractor", "goods", "other"].map(
               (c) => (
                 <option key={c} value={c}>
                   {c}
@@ -506,6 +509,20 @@ function Organization() {
               ),
             )}
           </select>
+        </Field>
+        <Field label="GSTIN (needed for e-way bills)">
+          <input
+            className={inputCls}
+            maxLength={15}
+            value={v.gstNumber ?? ""}
+            onChange={(e) => set("gstNumber", e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+          />
+        </Field>
+        <Field label="Phone (printed on LR)">
+          <input className={inputCls} value={v.phone ?? ""} onChange={(e) => set("phone", e.target.value)} />
+        </Field>
+        <Field label="Address (printed on LR)">
+          <input className={inputCls} value={v.address ?? ""} onChange={(e) => set("address", e.target.value)} />
         </Field>
         <Field label="Timezone (IANA)">
           <input

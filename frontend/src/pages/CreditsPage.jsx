@@ -6,6 +6,7 @@ import { fmtCredits, useCredits } from "@/contexts/CreditsContext";
 import { useToast } from "@/hooks/use-toast";
 import { get, post } from "@/services/api";
 import { getErrorMessage } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 function loadRazorpay() {
   if (window.Razorpay) return Promise.resolve();
@@ -53,6 +54,7 @@ export default function CreditsPage() {
   const [topups, setTopups] = useState([]);
   const [usage, setUsage] = useState(null);
   const [paying, setPaying] = useState(null);
+  const [loading, setLoading] = useState(true);
   const canManage = can("settings:write");
 
   const loadLedger = useCallback(async (p, f) => {
@@ -64,6 +66,7 @@ export default function CreditsPage() {
     } catch {
       // table just stays as it was
     }
+    setLoading(false);
   }, []);
 
   useEffect(() => {
@@ -297,7 +300,7 @@ export default function CreditsPage() {
                           colSpan={4}
                           className="px-3 py-8 text-center text-gray-500 font-medium"
                         >
-                          Nothing here yet
+                          {loading ? <ContentSkeleton rows={3} /> : "Nothing here yet"}
                         </td>
                       </tr>
                     )}

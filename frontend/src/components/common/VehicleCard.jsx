@@ -1,6 +1,8 @@
 import { Archive, Fuel, Gauge, Pencil, UserCheck, Users } from "lucide-react";
 import { StatusBadge, VEHICLE_STATUS } from "@/components/common/StatusBadge";
 import { cn } from "@/lib/utils";
+import { Link } from "react-router-dom";
+import { AuthImage } from "@/components/common/AuthImage";
 
 // Drop vehicle photos (png/jpg/webp) into src/assets/vehicles and they are picked up automatically.
 const PHOTOS = Object.values(
@@ -82,17 +84,26 @@ export function VehicleCard({ vehicle: v, canWrite, onEdit, onAssign, onArchive,
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <h3 className="font-bold text-sm text-black truncate">{title}</h3>
-          <p className="text-xs text-gray-500 font-medium">{v.registrationNumber}</p>
+          <Link to={`/vehicles/${v._id}`} className="text-xs text-[#024BAB] font-bold underline-offset-2 hover:underline">
+            {v.registrationNumber}
+          </Link>
         </div>
         <StatusBadge meta={VEHICLE_STATUS[v.status]} />
       </div>
 
       <div className="my-3 h-28 flex items-center justify-center">
-        {photo ? (
-          <img src={photo} alt={title} loading="lazy" className="max-h-full max-w-full object-contain" />
-        ) : (
-          <TruckArt color={PALETTE[h % PALETTE.length]} />
-        )}
+        <AuthImage
+          path={v.photos?.length ? `/vehicles/${v._id}/photos/${v.photos[0]._id}` : null}
+          alt={title}
+          className="h-full w-full rounded object-cover"
+          fallback={
+            photo ? (
+              <img src={photo} alt={title} loading="lazy" className="max-h-full max-w-full object-contain" />
+            ) : (
+              <TruckArt color={PALETTE[h % PALETTE.length]} />
+            )
+          }
+        />
       </div>
 
       <div className="flex items-center gap-2.5 mb-3">

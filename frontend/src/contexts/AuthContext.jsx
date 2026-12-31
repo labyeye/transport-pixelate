@@ -5,7 +5,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { api, post, get, tokens } from "@/services/api";
+import { post, get, refresh, tokens } from "@/services/api";
 const Ctx = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -21,10 +21,9 @@ export function AuthProvider({ children }) {
       setUser(null);
     });
     // Restore the session from the HttpOnly refresh cookie (SEC-08).
-    api("/auth/refresh", { method: "POST", body: {} })
-      .then(async (r) => {
-        tokens.setAccess(r.data.accessToken);
-        setUser((await get("/auth/me")).data);
+    refresh()
+      .then(async (ok) => {
+        if (ok) setUser((await get("/auth/me")).data);
       })
       .catch(() => {})
       .finally(() => setLoading(false));

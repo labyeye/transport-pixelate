@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Pencil, Plus, Users } from "lucide-react";
 import { AppLayout } from "@/components/layout/AppLayout";
@@ -8,13 +9,31 @@ import { DataTable, EmptyState } from "@/components/common/DataTable";
 import { DRIVER_STATUS, StatusBadge } from "@/components/common/StatusBadge";
 import { ConfirmationDialog, Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
+import { PersonPhoto } from "@/components/common/AuthImage";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { del, get, patch, post, put } from "@/services/api";
 import { errMsg } from "@/lib/errors";
 import { formatDateOrDash } from "@/lib/utils";
 const toDate = (d) => (d ? d.slice(0, 10) : "");
-function DriverForm({ driver, onClose }) {
+// Optional profile fields: [key, label, type or options]
+const PERSONAL = [
+  ["employeeId", "Employee ID"],
+  ["dateOfBirth", "Date of birth", "date"],
+  ["gender", "Gender", ["male", "female", "other"]],
+  ["bloodGroup", "Blood group", ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]],
+  ["fatherName", "Father's name"],
+  ["maritalStatus", "Marital status", ["single", "married", "other"]],
+  ["alternatePhone", "Alternate phone"],
+  ["permanentAddress", "Permanent address"],
+  ["languages", "Languages"],
+  ["experienceYears", "Experience (years)", "number"],
+  ["previousEmployer", "Previous employer"],
+  ["shift", "Shift"],
+  ["medicalExpiry", "Medical certificate expiry", "date"],
+  ["notes", "Notes"],
+];
+export function DriverForm({ driver, onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [f, setF] = useState({
@@ -31,6 +50,14 @@ function DriverForm({ driver, onClose }) {
     licenceExpiry: toDate(driver?.licence?.expiryDate),
     ecName: driver?.emergencyContact?.name ?? "",
     ecPhone: driver?.emergencyContact?.phone ?? "",
+    ecRelation: driver?.emergencyContact?.relation ?? "",
+    licenceIssue: toDate(driver?.licence?.issueDate),
+    licenceAuthority: driver?.licence?.authority ?? "",
+    pvStatus: driver?.policeVerification?.status ?? "pending",
+    pvDate: toDate(driver?.policeVerification?.date),
+    ...Object.fromEntries(
+      PERSONAL.map(([k, , t]) => [k, t === "date" ? toDate(driver?.[k]) : (driver?.[k] ?? "").toString()]),
+    ),
   });
   const [error, setError] = useState("");
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
@@ -42,7 +69,11 @@ function DriverForm({ driver, onClose }) {
         name: f.name,
         phone: f.phone,
         email: f.email,
-        address: f.address || undefined,
+        address: f.address || null,
+        ...Object.fromEntries(
+          PERSONAL.map(([k, , t]) => [k, f[k] === "" ? null : t === "number" ? Number(f[k]) : f[k]]),
+        ),
+        policeVerification: { status: f.pvStatus, date: f.pvDate || null },
         employmentType: f.employmentType,
         branch: f.branch || undefined,
         joiningDate: f.joiningDate || undefined,
@@ -52,11 +83,13 @@ function DriverForm({ driver, onClose }) {
                 number: f.licenceNumber || undefined,
                 class: f.licenceClass || undefined,
                 expiryDate: f.licenceExpiry || undefined,
+                issueDate: f.licenceIssue || null,
+                authority: f.licenceAuthority || null,
               }
             : undefined,
         emergencyContact:
           f.ecName || f.ecPhone
-            ? { name: f.ecName || undefined, phone: f.ecPhone || undefined }
+            ? { name: f.ecName || undefined, phone: f.ecPhone || undefined, relation: f.ecRelation || null }
             : undefined,
       };
       return driver
@@ -65,6 +98,7 @@ function DriverForm({ driver, onClose }) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["drivers"] });
+      qc.invalidateQueries({ queryKey: ["driver"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast({
         title: driver ? "Profile updated" : "Profile created",
@@ -205,7 +239,47 @@ function DriverForm({ driver, onClose }) {
               onChange={set("licenceExpiry")}
             />
           </Field>
+          <Field label="Licence issued on">
+            <input type="date" className={inputCls} value={f.licenceIssue} onChange={set("licenceIssue")} />
+          </Field>
+          <Field label="Issuing authority (RTO)">
+            <input className={inputCls} value={f.licenceAuthority} onChange={set("licenceAuthority")} />
+          </Field>
+          <Field label="Emergency contact relation">
+            <input className={inputCls} value={f.ecRelation} onChange={set("ecRelation")} />
+          </Field>
         </div>
+        <details className="border-2 border-black p-3" open={!!driver}>
+          <summary className="cursor-pointer text-xs font-bold uppercase tracking-wider">Personal & verification details</summary>
+          <div className="mt-3 grid sm:grid-cols-2 gap-3">
+            {PERSONAL.map(([k, label, type]) => (
+              <Field key={k} label={label}>
+                {Array.isArray(type) ? (
+                  <select className={inputCls} value={f[k]} onChange={set(k)}>
+                    <option value="">—</option>
+                    {type.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input type={type ?? "text"} min={type === "number" ? 0 : undefined} className={inputCls} value={f[k]} onChange={set(k)} />
+                )}
+              </Field>
+            ))}
+            <Field label="Police verification">
+              <select className={inputCls} value={f.pvStatus} onChange={set("pvStatus")}>
+                <option value="pending">Pending</option>
+                <option value="verified">Verified</option>
+                <option value="rejected">Rejected</option>
+              </select>
+            </Field>
+            <Field label="Verification date">
+              <input type="date" className={inputCls} value={f.pvDate} onChange={set("pvDate")} />
+            </Field>
+          </div>
+        </details>
         <div className="flex justify-end gap-2 pt-2">
           <button
             type="button"
@@ -289,7 +363,7 @@ export default function DriversPage() {
             setSearch(s);
             setPage(1);
           }}
-          placeholder="Search by name, phone or licence"
+          placeholder="Search by name, phone, ID or licence"
         />
         <FilterSelect
           value={role}
@@ -353,12 +427,16 @@ export default function DriversPage() {
           {
             header: "Name",
             cell: (r) => (
-              <div>
-                <p className="font-bold">{r.name}</p>
-                <p className="text-xs text-muted-foreground capitalize">
-                  {r.staffRole}
-                </p>
-              </div>
+              <Link to={`/drivers/${r._id}`} className="flex items-center gap-2.5 hover:text-[#024BAB]">
+                <PersonPhoto person={r} size={36} />
+                <span>
+                  <span className="block font-bold underline-offset-2 hover:underline">{r.name}</span>
+                  <span className="block text-xs text-muted-foreground capitalize">
+                    {r.staffRole}
+                    {r.employeeId ? ` · ${r.employeeId}` : ""}
+                  </span>
+                </span>
+              </Link>
             ),
           },
           { header: "Phone", cell: (r) => r.phone },

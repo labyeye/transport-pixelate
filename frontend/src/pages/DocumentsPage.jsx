@@ -39,7 +39,7 @@ const VEHICLE_TYPES = [
   "pollution",
   "other",
 ];
-const DRIVER_TYPES = ["licence", "identity", "other"];
+const DRIVER_TYPES = ["licence", "identity", "medical", "police_verification", "other"];
 const EXPIRY = {
   expired: ["Expired", "nb-tag-red"],
   expiring_soon: ["Expiring soon", "nb-tag-yellow"],

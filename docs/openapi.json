@@ -88,6 +88,7 @@
                       "employee",
                       "institution",
                       "contractor",
+                      "goods",
                       "other"
                     ]
                   },
@@ -173,6 +174,7 @@
                       "employee",
                       "institution",
                       "contractor",
+                      "goods",
                       "other"
                     ]
                   },
@@ -638,10 +640,7 @@
                     "type": "string",
                     "minLength": 10
                   }
-                },
-                "required": [
-                  "refreshToken"
-                ]
+                }
               }
             }
           }
@@ -881,6 +880,52 @@
         ]
       }
     },
+    "/api/v1/auth/accept-terms": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "POST /auth/accept-terms",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "version": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/api/v1/auth/profile": {
       "put": {
         "tags": [
@@ -1019,6 +1064,32 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "registrationNumber",
+                "status",
+                "category",
+                "createdAt"
+              ]
+            }
+          },
+          {
+            "name": "sortDir",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
           }
         ],
         "responses": {
@@ -1130,6 +1201,92 @@
                     "type": "number",
                     "minimum": 0
                   },
+                  "chassisNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "engineNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "colour": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bodyType": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "payloadKg": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 200000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fastagId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ownerName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "purchaseDate": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {}
+                    ]
+                  },
                   "ownership": {
                     "default": "owned",
                     "type": "string",
@@ -1166,8 +1323,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1180,8 +1351,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1194,8 +1379,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1208,8 +1407,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1222,8 +1435,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1344,7 +1571,6 @@
                     "maxLength": 30
                   },
                   "category": {
-                    "default": "bus",
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 40
@@ -1368,7 +1594,6 @@
                     "maximum": 200
                   },
                   "fuelType": {
-                    "default": "diesel",
                     "type": "string",
                     "enum": [
                       "diesel",
@@ -1384,12 +1609,96 @@
                     "minimum": 0
                   },
                   "odometer": {
-                    "default": 0,
                     "type": "number",
                     "minimum": 0
                   },
+                  "chassisNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "engineNumber": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "colour": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bodyType": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "payloadKg": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 200000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fastagId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ownerName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "purchaseDate": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {}
+                    ]
+                  },
                   "ownership": {
-                    "default": "owned",
                     "type": "string",
                     "enum": [
                       "owned",
@@ -1424,8 +1733,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1438,8 +1761,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1452,8 +1789,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1466,8 +1817,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1480,8 +1845,22 @@
                             "type": "string",
                             "maxLength": 60
                           },
-                          "issueDate": {},
-                          "expiryDate": {},
+                          "issueDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
+                          "expiryDate": {
+                            "anyOf": [
+                              {
+                                "type": "null"
+                              },
+                              {}
+                            ]
+                          },
                           "verified": {
                             "type": "boolean"
                           }
@@ -1515,6 +1894,200 @@
         "parameters": [
           {
             "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "vehicles:write"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/photos": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "POST /vehicles/{id}/photos",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "vehicles:write"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/photos/{photoId}": {
+      "get": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "GET /vehicles/{id}/photos/{photoId}",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "photoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "vehicles:read"
+        ]
+      },
+      "delete": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "DELETE /vehicles/{id}/photos/{photoId}",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "photoId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "vehicles:write"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{id}/photos/{photoId}/cover": {
+      "post": {
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "POST /vehicles/{id}/photos/{photoId}/cover",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "photoId",
             "in": "path",
             "required": true,
             "schema": {
@@ -1842,8 +2415,211 @@
                     ]
                   },
                   "address": {
-                    "type": "string",
-                    "maxLength": 300
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "permanentAddress": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "alternatePhone": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[+\\d][\\d\\s-]{7,15}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": ""
+                      }
+                    ]
+                  },
+                  "employeeId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "dateOfBirth": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {}
+                    ]
+                  },
+                  "gender": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female",
+                          "other"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bloodGroup": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "A+",
+                          "A-",
+                          "B+",
+                          "B-",
+                          "AB+",
+                          "AB-",
+                          "O+",
+                          "O-"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fatherName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maritalStatus": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "single",
+                          "married",
+                          "other"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "languages": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "experienceYears": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "previousEmployer": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shift": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "policeVerification": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "default": "pending",
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "verified",
+                          "rejected"
+                        ]
+                      },
+                      "date": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {}
+                        ]
+                      }
+                    }
+                  },
+                  "medicalExpiry": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {}
+                    ]
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "emergencyContact": {
                     "type": "object",
@@ -1855,6 +2631,17 @@
                       "phone": {
                         "type": "string",
                         "pattern": "^[+\\d][\\d\\s-]{7,15}$"
+                      },
+                      "relation": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 40
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },
@@ -1869,7 +2656,26 @@
                         "type": "string",
                         "maxLength": 20
                       },
-                      "expiryDate": {}
+                      "expiryDate": {},
+                      "issueDate": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {}
+                        ]
+                      },
+                      "authority": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 60
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
                     }
                   },
                   "joiningDate": {},
@@ -2019,8 +2825,211 @@
                     ]
                   },
                   "address": {
-                    "type": "string",
-                    "maxLength": 300
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "permanentAddress": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "alternatePhone": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^[+\\d][\\d\\s-]{7,15}$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "string",
+                        "const": ""
+                      }
+                    ]
+                  },
+                  "employeeId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "dateOfBirth": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {}
+                    ]
+                  },
+                  "gender": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "male",
+                          "female",
+                          "other"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bloodGroup": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "A+",
+                          "A-",
+                          "B+",
+                          "B-",
+                          "AB+",
+                          "AB-",
+                          "O+",
+                          "O-"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "fatherName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "maritalStatus": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "single",
+                          "married",
+                          "other"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "languages": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "experienceYears": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "previousEmployer": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "shift": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 60
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "policeVerification": {
+                    "type": "object",
+                    "properties": {
+                      "status": {
+                        "default": "pending",
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "verified",
+                          "rejected"
+                        ]
+                      },
+                      "date": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {}
+                        ]
+                      }
+                    }
+                  },
+                  "medicalExpiry": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {}
+                    ]
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "emergencyContact": {
                     "type": "object",
@@ -2032,6 +3041,17 @@
                       "phone": {
                         "type": "string",
                         "pattern": "^[+\\d][\\d\\s-]{7,15}$"
+                      },
+                      "relation": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 40
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     }
                   },
@@ -2046,7 +3066,26 @@
                         "type": "string",
                         "maxLength": 20
                       },
-                      "expiryDate": {}
+                      "expiryDate": {},
+                      "issueDate": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {}
+                        ]
+                      },
+                      "authority": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 60
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
                     }
                   },
                   "joiningDate": {},
@@ -2119,6 +3158,452 @@
         ],
         "x-permissions": [
           "drivers:write"
+        ]
+      }
+    },
+    "/api/v1/drivers/{id}/photo": {
+      "post": {
+        "tags": [
+          "drivers"
+        ],
+        "summary": "POST /drivers/{id}/photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "drivers:write"
+        ]
+      },
+      "get": {
+        "tags": [
+          "drivers"
+        ],
+        "summary": "GET /drivers/{id}/photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "drivers:read"
+        ]
+      },
+      "delete": {
+        "tags": [
+          "drivers"
+        ],
+        "summary": "DELETE /drivers/{id}/photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "drivers:write"
+        ]
+      }
+    },
+    "/api/v1/drivers/{id}/private": {
+      "get": {
+        "tags": [
+          "drivers"
+        ],
+        "summary": "GET /drivers/{id}/private",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "drivers:private"
+        ]
+      },
+      "put": {
+        "tags": [
+          "drivers"
+        ],
+        "summary": "PUT /drivers/{id}/private",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "aadhaar": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "pan": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "bankAccount": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "bankName": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 80
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "bankHolder": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ifsc": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "uan": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "esic": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "salaryType": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "monthly",
+                          "daily",
+                          "per_trip",
+                          "per_km"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "salaryAmount": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "drivers:private"
+        ]
+      }
+    },
+    "/api/v1/drivers/{id}/duty": {
+      "get": {
+        "tags": [
+          "drivers"
+        ],
+        "summary": "GET /drivers/{id}/duty",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "drivers:read"
+        ]
+      }
+    },
+    "/api/v1/drivers/{id}/duty/end": {
+      "post": {
+        "tags": [
+          "drivers"
+        ],
+        "summary": "POST /drivers/{id}/duty/end",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "drivers:write"
+        ]
+      }
+    },
+    "/api/v1/drivers/{id}/activity": {
+      "get": {
+        "tags": [
+          "drivers"
+        ],
+        "summary": "GET /drivers/{id}/activity",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "drivers:read"
         ]
       }
     },
@@ -2339,6 +3824,10 @@
                     "items": {
                       "type": "object",
                       "properties": {
+                        "_id": {
+                          "type": "string",
+                          "pattern": "^[a-f\\d]{24}$"
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -2570,6 +4059,10 @@
                     "items": {
                       "type": "object",
                       "properties": {
+                        "_id": {
+                          "type": "string",
+                          "pattern": "^[a-f\\d]{24}$"
+                        },
                         "name": {
                           "type": "string",
                           "minLength": 1,
@@ -3094,6 +4587,16 @@
                   "notes": {
                     "type": "string",
                     "maxLength": 1000
+                  },
+                  "overrideEligibility": {
+                    "type": "boolean"
+                  },
+                  "overrideReason": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "allowBackfill": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3258,6 +4761,16 @@
                   "notes": {
                     "type": "string",
                     "maxLength": 1000
+                  },
+                  "overrideEligibility": {
+                    "type": "boolean"
+                  },
+                  "overrideReason": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "allowBackfill": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3341,6 +4854,48 @@
                   "actualDistanceKm": {
                     "type": "number",
                     "minimum": 0
+                  },
+                  "resolutions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "passenger": {
+                          "type": "string",
+                          "pattern": "^[a-f\\d]{24}$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "dropped",
+                            "missing"
+                          ]
+                        },
+                        "stopSequence": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "notes": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "passenger",
+                        "status"
+                      ]
+                    }
+                  },
+                  "overrideEligibility": {
+                    "type": "boolean"
+                  },
+                  "overrideReason": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "allowBackfill": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3417,6 +4972,16 @@
                     "type": "string",
                     "minLength": 3,
                     "maxLength": 500
+                  },
+                  "overrideEligibility": {
+                    "type": "boolean"
+                  },
+                  "overrideReason": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "allowBackfill": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -3475,7 +5040,8 @@
           }
         ],
         "x-permissions": [
-          "passengers:read"
+          "passengers:read",
+          "trips:operate"
         ]
       }
     },
@@ -3804,6 +5370,32 @@
                 "other"
               ]
             }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "kind",
+                "identifier",
+                "createdAt"
+              ]
+            }
+          },
+          {
+            "name": "sortDir",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
           }
         ],
         "responses": {
@@ -3909,6 +5501,127 @@
                 },
                 "required": [
                   "name"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "passengers:write"
+        ]
+      }
+    },
+    "/api/v1/passengers/import": {
+      "post": {
+        "tags": [
+          "passengers"
+        ],
+        "summary": "POST /passengers/import",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "rows": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {}
+                    }
+                  }
+                },
+                "required": [
+                  "rows"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "passengers:write"
+        ]
+      }
+    },
+    "/api/v1/passengers/bulk-archive": {
+      "post": {
+        "tags": [
+          "passengers"
+        ],
+        "summary": "POST /passengers/bulk-archive",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f\\d]{24}$"
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
                 ]
               }
             }
@@ -4112,6 +5825,14 @@
                     "type": "string",
                     "pattern": "^[a-f\\d]{24}$"
                   },
+                  "pickupStopId": {
+                    "type": "string",
+                    "pattern": "^[a-f\\d]{24}$"
+                  },
+                  "dropStopId": {
+                    "type": "string",
+                    "pattern": "^[a-f\\d]{24}$"
+                  },
                   "pickupStop": {
                     "type": "string",
                     "minLength": 1
@@ -4119,12 +5840,13 @@
                   "dropStop": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "overrideCapacity": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
-                  "route",
-                  "pickupStop",
-                  "dropStop"
+                  "route"
                 ]
               }
             }
@@ -4556,6 +6278,86 @@
         "description": "Authenticated by `Authorization: Device <publicId>:<apiKey>`."
       }
     },
+    "/api/v1/tracking/native/ping": {
+      "post": {
+        "tags": [
+          "tracking"
+        ],
+        "summary": "POST /tracking/native/ping",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "pings": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "lat": {
+                          "type": "number",
+                          "minimum": -90,
+                          "maximum": 90
+                        },
+                        "lng": {
+                          "type": "number",
+                          "minimum": -180,
+                          "maximum": 180
+                        },
+                        "timestamp": {},
+                        "speedKmh": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 300
+                        },
+                        "heading": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 360
+                        },
+                        "accuracyM": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100000
+                        }
+                      },
+                      "required": [
+                        "lat",
+                        "lng",
+                        "timestamp"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "pings"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "description": "Driver phone; needs the location-only token from /tracking/mobile/token",
+        "x-public": true
+      }
+    },
     "/api/v1/tracking/mobile/ping": {
       "post": {
         "tags": [
@@ -4644,6 +6446,233 @@
         ],
         "x-permissions": [
           "trips:operate"
+        ]
+      }
+    },
+    "/api/v1/tracking/mobile/token": {
+      "post": {
+        "tags": [
+          "tracking"
+        ],
+        "summary": "POST /tracking/mobile/token",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "trips:operate"
+        ]
+      }
+    },
+    "/api/v1/tracking/vehicles/{vehicleId}/day": {
+      "get": {
+        "tags": [
+          "tracking"
+        ],
+        "summary": "GET /tracking/vehicles/{vehicleId}/day",
+        "parameters": [
+          {
+            "name": "vehicleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "tracking:read"
+        ]
+      }
+    },
+    "/api/v1/tracking/drivers/{driverId}/day": {
+      "get": {
+        "tags": [
+          "tracking"
+        ],
+        "summary": "GET /tracking/drivers/{driverId}/day",
+        "parameters": [
+          {
+            "name": "driverId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "tracking:read"
+        ]
+      }
+    },
+    "/api/v1/tracking/drivers": {
+      "get": {
+        "tags": [
+          "tracking"
+        ],
+        "summary": "GET /tracking/drivers",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "tracking:read"
+        ]
+      }
+    },
+    "/api/v1/tracking/address": {
+      "get": {
+        "tags": [
+          "tracking"
+        ],
+        "summary": "GET /tracking/address",
+        "parameters": [
+          {
+            "name": "lat",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "minimum": -90,
+              "maximum": 90
+            }
+          },
+          {
+            "name": "lng",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "minimum": -180,
+              "maximum": 180
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "tracking:read"
         ]
       }
     },
@@ -5385,7 +7414,6 @@
                     "maxLength": 2000
                   },
                   "priority": {
-                    "default": "medium",
                     "type": "string",
                     "enum": [
                       "low",
@@ -5404,7 +7432,6 @@
                     "maxLength": 120
                   },
                   "parts": {
-                    "default": [],
                     "maxItems": 50,
                     "type": "array",
                     "items": {
@@ -6562,7 +8589,8 @@
                 "expense",
                 "maintenance",
                 "fuel",
-                "request"
+                "request",
+                "consignment"
               ]
             }
           },
@@ -6589,9 +8617,12 @@
                 "pollution",
                 "licence",
                 "identity",
+                "medical",
+                "police_verification",
                 "receipt",
                 "invoice",
                 "attachment",
+                "eway_bill",
                 "other"
               ]
             }
@@ -7227,13 +9258,17 @@
                       "enum": [
                         "trip_assigned",
                         "trip_starting_soon",
+                        "trip_missed",
                         "trip_started",
                         "trip_delayed",
                         "emergency",
+                        "passenger_left_on_board",
                         "trip_cancelled",
                         "vehicle_breakdown",
                         "route_changed",
                         "document_expiring",
+                        "consignment_assigned",
+                        "eway_expiring",
                         "maintenance_due",
                         "overspeed",
                         "geofence_alert",
@@ -8891,6 +10926,7 @@
                       "employee",
                       "institution",
                       "contractor",
+                      "goods",
                       "other"
                     ]
                   },
@@ -8900,6 +10936,17 @@
                   },
                   "timezone": {
                     "type": "string"
+                  },
+                  "gstNumber": {
+                    "type": "string"
+                  },
+                  "phone": {
+                    "type": "string",
+                    "maxLength": 20
+                  },
+                  "address": {
+                    "type": "string",
+                    "maxLength": 300
                   },
                   "gpsRetentionDays": {
                     "type": "integer",
@@ -9180,6 +11227,10 @@
                     "type": "string",
                     "pattern": "^[a-f\\d]{24}$"
                   },
+                  "stopId": {
+                    "type": "string",
+                    "pattern": "^[a-f\\d]{24}$"
+                  },
                   "stopName": {
                     "type": "string",
                     "minLength": 1,
@@ -9278,6 +11329,10 @@
                     ]
                   },
                   "route": {
+                    "type": "string",
+                    "pattern": "^[a-f\\d]{24}$"
+                  },
+                  "stopId": {
                     "type": "string",
                     "pattern": "^[a-f\\d]{24}$"
                   },
@@ -10555,6 +12610,40 @@
         ]
       }
     },
+    "/api/v1/subscription/invoices": {
+      "get": {
+        "tags": [
+          "subscription"
+        ],
+        "summary": "GET /subscription/invoices",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "settings:write"
+        ]
+      }
+    },
     "/api/v1/subscription/quote": {
       "post": {
         "tags": [
@@ -11273,6 +13362,291 @@
         ]
       }
     },
+    "/api/v1/credits/balance": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "GET /credits/balance",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "settings:write"
+        ]
+      }
+    },
+    "/api/v1/credits/packs": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "GET /credits/packs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "settings:write"
+        ]
+      }
+    },
+    "/api/v1/credits/ledger": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "GET /credits/ledger",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "settings:write"
+        ]
+      }
+    },
+    "/api/v1/credits/estimate": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "GET /credits/estimate",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "settings:write"
+        ]
+      }
+    },
+    "/api/v1/credits/topup": {
+      "post": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "POST /credits/topup",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "packId": {
+                    "type": "string",
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "packId"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "settings:write"
+        ]
+      }
+    },
+    "/api/v1/credits/topup/verify": {
+      "post": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "POST /credits/topup/verify",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "razorpay_order_id": {
+                    "type": "string"
+                  },
+                  "razorpay_payment_id": {
+                    "type": "string"
+                  },
+                  "razorpay_signature": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "razorpay_order_id",
+                  "razorpay_payment_id",
+                  "razorpay_signature"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "settings:write"
+        ]
+      }
+    },
+    "/api/v1/credits/topups": {
+      "get": {
+        "tags": [
+          "credits"
+        ],
+        "summary": "GET /credits/topups",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "settings:write"
+        ]
+      }
+    },
     "/api/v1/driver/me": {
       "get": {
         "tags": [
@@ -11472,10 +13846,285 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 5000
+                  },
+                  "resolutions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "passenger": {
+                          "type": "string",
+                          "pattern": "^[a-f\\d]{24}$"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "dropped",
+                            "missing"
+                          ]
+                        },
+                        "stopSequence": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "notes": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "passenger",
+                        "status"
+                      ]
+                    }
                   }
                 }
               }
             }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "trips:operate"
+        ]
+      }
+    },
+    "/api/v1/driver/duty/start": {
+      "post": {
+        "tags": [
+          "driver"
+        ],
+        "summary": "POST /driver/duty/start",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "location": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lng": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      }
+                    },
+                    "required": [
+                      "lat",
+                      "lng"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "trips:operate"
+        ]
+      }
+    },
+    "/api/v1/driver/duty/end": {
+      "post": {
+        "tags": [
+          "driver"
+        ],
+        "summary": "POST /driver/duty/end",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "location": {
+                    "type": "object",
+                    "properties": {
+                      "lat": {
+                        "type": "number",
+                        "minimum": -90,
+                        "maximum": 90
+                      },
+                      "lng": {
+                        "type": "number",
+                        "minimum": -180,
+                        "maximum": 180
+                      }
+                    },
+                    "required": [
+                      "lat",
+                      "lng"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "trips:operate"
+        ]
+      }
+    },
+    "/api/v1/driver/duty": {
+      "get": {
+        "tags": [
+          "driver"
+        ],
+        "summary": "GET /driver/duty",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "trips:operate"
+        ]
+      }
+    },
+    "/api/v1/driver/consignments": {
+      "get": {
+        "tags": [
+          "driver"
+        ],
+        "summary": "GET /driver/consignments",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "trips:operate"
+        ]
+      }
+    },
+    "/api/v1/driver/consignments/{id}/deliver": {
+      "post": {
+        "tags": [
+          "driver"
+        ],
+        "summary": "POST /driver/consignments/{id}/deliver",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
           }
         },
         "security": [
@@ -11604,6 +14253,2081 @@
         "x-permissions": [
           "vehicles:read"
         ]
+      }
+    },
+    "/api/v1/consignments": {
+      "get": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "GET /consignments",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "booked",
+                "in_transit",
+                "delivered",
+                "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "eway",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "missing",
+                "expiring",
+                "expired",
+                "valid"
+              ]
+            }
+          },
+          {
+            "name": "vehicle",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            }
+          },
+          {
+            "name": "driver",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-f\\d]{24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:read"
+        ]
+      },
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "date": {},
+                  "consignor": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 100
+                      },
+                      "gstin": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "phone": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "address": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 240
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "place": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 50
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "pincode": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^([1-9]\\d{5})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "stateCode": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  "consignee": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 100
+                      },
+                      "gstin": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "phone": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "address": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 240
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "place": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 50
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "pincode": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^([1-9]\\d{5})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "stateCode": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "hsn": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 8
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "quantity": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unit": {
+                          "default": "NOS",
+                          "type": "string",
+                          "enum": [
+                            "BAG",
+                            "BAL",
+                            "BDL",
+                            "BKL",
+                            "BOU",
+                            "BOX",
+                            "BTL",
+                            "BUN",
+                            "CAN",
+                            "CBM",
+                            "CCM",
+                            "CMS",
+                            "CTN",
+                            "DOZ",
+                            "DRM",
+                            "GGK",
+                            "GMS",
+                            "GRS",
+                            "GYD",
+                            "KGS",
+                            "KLR",
+                            "KME",
+                            "LTR",
+                            "MLT",
+                            "MTR",
+                            "MTS",
+                            "NOS",
+                            "OTH",
+                            "PAC",
+                            "PCS",
+                            "PRS",
+                            "QTL",
+                            "ROL",
+                            "SET",
+                            "SQF",
+                            "SQM",
+                            "SQY",
+                            "TBS",
+                            "TGM",
+                            "THD",
+                            "TON",
+                            "TUB",
+                            "UGS",
+                            "UNT",
+                            "YDS"
+                          ]
+                        },
+                        "taxableAmount": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 10000000000
+                        },
+                        "gstRate": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "cessRate": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 500
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  "otherCharges": {
+                    "default": 0,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "packages": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "weightKg": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "distanceKm": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "overDimensional": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "invoice": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "default": "INV",
+                        "type": "string",
+                        "enum": [
+                          "INV",
+                          "BIL",
+                          "BOE",
+                          "CHL",
+                          "OTH"
+                        ]
+                      },
+                      "number": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 16,
+                            "pattern": "^[\\w\\-/.]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "date": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {}
+                        ]
+                      },
+                      "supplyType": {
+                        "default": "O",
+                        "type": "string",
+                        "enum": [
+                          "O",
+                          "I"
+                        ]
+                      },
+                      "subSupplyType": {
+                        "default": 1,
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "subSupplyDesc": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "vehicle": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-f\\d]{24}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "driver": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-f\\d]{24}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "freight": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "amount": {
+                        "default": 0,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000000000
+                      },
+                      "advance": {
+                        "default": 0,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000000000
+                      },
+                      "terms": {
+                        "default": "to_be_billed",
+                        "type": "string",
+                        "enum": [
+                          "paid",
+                          "to_pay",
+                          "to_be_billed"
+                        ]
+                      }
+                    }
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "date",
+                  "consignor",
+                  "consignee",
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/summary": {
+      "get": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "GET /consignments/summary",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:read"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}": {
+      "get": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "GET /consignments/{id}",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:read"
+        ]
+      },
+      "put": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "PUT /consignments/{id}",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "date": {},
+                  "consignor": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 100
+                      },
+                      "gstin": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "phone": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "address": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 240
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "place": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 50
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "pincode": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^([1-9]\\d{5})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "stateCode": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  "consignee": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 2,
+                        "maxLength": 100
+                      },
+                      "gstin": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "phone": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 20
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "address": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 240
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "place": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 50
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "pincode": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "pattern": "^([1-9]\\d{5})?$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "stateCode": {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100
+                        },
+                        "hsn": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 8
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "quantity": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                              "minimum": 0,
+                              "maximum": 1000000000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unit": {
+                          "default": "NOS",
+                          "type": "string",
+                          "enum": [
+                            "BAG",
+                            "BAL",
+                            "BDL",
+                            "BKL",
+                            "BOU",
+                            "BOX",
+                            "BTL",
+                            "BUN",
+                            "CAN",
+                            "CBM",
+                            "CCM",
+                            "CMS",
+                            "CTN",
+                            "DOZ",
+                            "DRM",
+                            "GGK",
+                            "GMS",
+                            "GRS",
+                            "GYD",
+                            "KGS",
+                            "KLR",
+                            "KME",
+                            "LTR",
+                            "MLT",
+                            "MTR",
+                            "MTS",
+                            "NOS",
+                            "OTH",
+                            "PAC",
+                            "PCS",
+                            "PRS",
+                            "QTL",
+                            "ROL",
+                            "SET",
+                            "SQF",
+                            "SQM",
+                            "SQY",
+                            "TBS",
+                            "TGM",
+                            "THD",
+                            "TON",
+                            "TUB",
+                            "UGS",
+                            "UNT",
+                            "YDS"
+                          ]
+                        },
+                        "taxableAmount": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 10000000000
+                        },
+                        "gstRate": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 100
+                        },
+                        "cessRate": {
+                          "default": 0,
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 500
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  },
+                  "otherCharges": {
+                    "default": 0,
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "packages": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "weightKg": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "distanceKm": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 4000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "overDimensional": {
+                    "default": false,
+                    "type": "boolean"
+                  },
+                  "invoice": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "default": "INV",
+                        "type": "string",
+                        "enum": [
+                          "INV",
+                          "BIL",
+                          "BOE",
+                          "CHL",
+                          "OTH"
+                        ]
+                      },
+                      "number": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 16,
+                            "pattern": "^[\\w\\-/.]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "date": {
+                        "anyOf": [
+                          {
+                            "type": "null"
+                          },
+                          {}
+                        ]
+                      },
+                      "supplyType": {
+                        "default": "O",
+                        "type": "string",
+                        "enum": [
+                          "O",
+                          "I"
+                        ]
+                      },
+                      "subSupplyType": {
+                        "default": 1,
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "subSupplyDesc": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 100
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    }
+                  },
+                  "vehicle": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-f\\d]{24}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "driver": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-f\\d]{24}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "freight": {
+                    "default": {},
+                    "type": "object",
+                    "properties": {
+                      "amount": {
+                        "default": 0,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000000000
+                      },
+                      "advance": {
+                        "default": 0,
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000000000
+                      },
+                      "terms": {
+                        "default": "to_be_billed",
+                        "type": "string",
+                        "enum": [
+                          "paid",
+                          "to_pay",
+                          "to_be_billed"
+                        ]
+                      }
+                    }
+                  },
+                  "notes": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "date",
+                  "consignor",
+                  "consignee",
+                  "items"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/dispatch": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/{id}/dispatch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "withoutEwayReason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/deliver": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/{id}/deliver",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/delivery-photo": {
+      "get": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "GET /consignments/{id}/delivery-photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:read"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/cancel": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/{id}/cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/eway-file": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/eway-file",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-f\\d]{24}$"
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/eway": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/{id}/eway",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "number": {
+                    "type": "string"
+                  },
+                  "generatedAt": {},
+                  "validUpto": {},
+                  "vehicleNo": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 15
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "number",
+                  "generatedAt"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/eway/extend": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/{id}/eway/extend",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  },
+                  "validUpto": {}
+                },
+                "required": [
+                  "reason",
+                  "validUpto"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/eway/vehicle-file": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/{id}/eway/vehicle-file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "place": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 50
+                  },
+                  "stateCode": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "reason": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4
+                  },
+                  "remark": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 25
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "place",
+                  "stateCode",
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/eway/vehicle": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/{id}/eway/vehicle",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/consignments/{id}/eway/cancel": {
+      "post": {
+        "tags": [
+          "consignments"
+        ],
+        "summary": "POST /consignments/{id}/eway/cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "403": {
+            "description": "Missing permission"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-permissions": [
+          "consignments:write"
+        ]
+      }
+    },
+    "/api/v1/support": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "summary": "GET /support",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "support"
+        ],
+        "summary": "POST /support",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "subject": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "issueType": {
+                    "default": "other",
+                    "type": "string",
+                    "enum": [
+                      "trips",
+                      "tracking",
+                      "vehicles",
+                      "drivers",
+                      "passengers",
+                      "fees",
+                      "subscription",
+                      "whatsapp",
+                      "reports",
+                      "login",
+                      "mobile app",
+                      "other"
+                    ]
+                  },
+                  "priority": {
+                    "default": "medium",
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "critical"
+                    ]
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "subject",
+                  "description"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/{id}/reply": {
+      "post": {
+        "tags": [
+          "support"
+        ],
+        "summary": "POST /support/{id}/reply",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/{id}/close": {
+      "post": {
+        "tags": [
+          "support"
+        ],
+        "summary": "POST /support/{id}/close",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "401": {
+            "description": "Not signed in"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
+    "/api/v1/platform/organizations": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "GET /platform/organizations",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [],
+        "x-public": true
+      }
+    },
+    "/api/v1/platform/organizations/{id}/status": {
+      "patch": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "PATCH /platform/organizations/{id}/status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "suspended"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "x-public": true
+      }
+    },
+    "/api/v1/platform/organizations/{id}/export": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "GET /platform/organizations/{id}/export",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Validation failed"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [],
+        "x-public": true
       }
     }
   }

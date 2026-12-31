@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { errMsg } from "@/lib/errors";
 import { inputCls } from "@/components/common/Field";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const LIVE = ["in_progress", "delayed"];
 const PILL = {
@@ -56,7 +57,7 @@ export function Manifest({ trip }) {
         variant: "destructive",
       }),
   });
-  if (isLoading) return <p className="text-sm">Loading manifest…</p>;
+  if (isLoading) return <ContentSkeleton rows={3} />;
   if (error)
     return (
       <p role="alert" className="text-sm text-red-700 font-semibold">

@@ -18,6 +18,8 @@ import { DataTable, EmptyState } from "@/components/common/DataTable";
 import { Modal } from "@/components/common/Modal";
 import { Field, inputCls } from "@/components/common/Field";
 import { LiveMap, FRESH_COLOR } from "@/components/common/LiveMap";
+import { DriverBoard } from "@/components/common/DriverBoard";
+import { DayTimeline } from "@/components/common/DayTimeline";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { useLiveSocket } from "@/hooks/useLiveSocket";
@@ -378,6 +380,7 @@ export default function TrackingPage() {
   const connected = useLiveSocket({
     "vehicle:position": onPosition,
     "trip:status": onTripStatus,
+    "duty:changed": onTripStatus,
   });
 
   const rows = useMemo(
@@ -416,11 +419,12 @@ export default function TrackingPage() {
     <AppLayout title="Live Tracking">
       <PageHeader
         title="Live tracking"
-        subtitle="Locations come from registered GPS devices and drivers' phones during active trips"
+        subtitle="Locations come from registered GPS devices and drivers' phones while they are on duty or on a trip"
       />
       <div className="flex gap-2 mb-4">
         {[
-          ["map", "Map"],
+          ["map", "Vehicles"],
+          ["drivers", "Drivers"],
           ...(can("tracking:write") ? [["devices", "GPS devices"]] : []),
         ].map(([k, l]) => (
           <button
@@ -434,6 +438,8 @@ export default function TrackingPage() {
       </div>
       {tab === "devices" ? (
         <Devices />
+      ) : tab === "drivers" ? (
+        <DriverBoard freshnessOf={freshnessOf} now={now} label={LABEL} tone={TONE} ago={ago} />
       ) : (
         <>
           {noSource && (
@@ -633,6 +639,12 @@ export default function TrackingPage() {
                 </ul>
               </div>
             </div>
+          )}
+          {sel && (
+            <section className="mt-5">
+              <h3 className="mb-2 text-lg font-bold">{sel.vehicle.registrationNumber}: day route</h3>
+              <DayTimeline kind="vehicles" id={sel.vehicle._id} />
+            </section>
           )}
           {dataUpdatedAt > 0 && (
             <p className="text-xs text-muted-foreground font-medium mt-2">

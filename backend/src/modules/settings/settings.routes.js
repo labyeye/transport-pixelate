@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { validGstin } from "../../utils/eway.js";
 import { Organization } from "../../models/Organization.js";
 import { AuditLog } from "../../models/AuditLog.js";
 import { protect, requirePermission } from "../../middleware/auth.js";
@@ -35,6 +36,9 @@ r.get(
         timezone: o.timezone,
         modules: o.modules,
         gpsRetentionDays: o.gpsRetentionDays,
+        gstNumber: o.gstNumber ?? "",
+        phone: o.phone ?? "",
+        address: o.address ?? "",
         docReminderDays: o.docReminderDays,
       },
     });
@@ -44,7 +48,7 @@ r.get(
 const orgBody = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   category: z
-    .enum(["school", "employee", "institution", "contractor", "other"])
+    .enum(["school", "employee", "institution", "contractor", "goods", "other"])
     .optional(),
   currency: z
     .string()
@@ -52,6 +56,14 @@ const orgBody = z.object({
     .regex(/^[A-Z]{3}$/, "Use a 3-letter currency code")
     .optional(),
   timezone: z.string().trim().optional(),
+  gstNumber: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((g) => !g || validGstin(g), "Invalid GSTIN")
+    .optional(),
+  phone: z.string().trim().max(20).optional(),
+  address: z.string().trim().max(300).optional(),
   gpsRetentionDays: z.coerce.number().int().min(7).max(730).optional(),
   modules: z
     .object({
@@ -95,6 +107,9 @@ r.put(
         timezone: o.timezone,
         modules: o.modules,
         gpsRetentionDays: o.gpsRetentionDays,
+        gstNumber: o.gstNumber ?? "",
+        phone: o.phone ?? "",
+        address: o.address ?? "",
       },
     });
   }),

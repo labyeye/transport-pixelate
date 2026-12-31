@@ -28,6 +28,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { get, patch, post, put, del } from "@/services/api";
 import { errMsg } from "@/lib/errors";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const TYPES = ["morning", "afternoon", "outbound", "return", "custom"];
@@ -506,7 +507,7 @@ function TripDetail({ id, onClose }) {
       wide
     >
       {!data ? (
-        <p className="text-sm">Loading…</p>
+        <ContentSkeleton rows={3} />
       ) : (
         <div className="space-y-4 text-sm">
           <div className="flex flex-wrap gap-2 items-center">

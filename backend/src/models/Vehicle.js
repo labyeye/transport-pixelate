@@ -16,6 +16,14 @@ const docSub = new Schema(
   },
   { _id: false },
 );
+export const PHOTO_LABELS = ["front", "back", "left", "right", "interior", "dashboard", "damage", "other"];
+const photoSub = new Schema({
+  storageKey: { type: String, select: false }, // never sent to clients
+  mimeType: String,
+  label: { type: String, enum: PHOTO_LABELS, default: "other" },
+  uploadedAt: { type: Date, default: Date.now },
+});
+photoSub.set("toJSON", { transform: (_d, o) => (delete o.storageKey, o) });
 const vehicleSchema = new Schema(
   {
     organization: {
@@ -41,6 +49,15 @@ const vehicleSchema = new Schema(
       default: "diesel",
     },
     tankCapacity: Number,
+    chassisNumber: { type: String, uppercase: true, trim: true },
+    engineNumber: { type: String, uppercase: true, trim: true },
+    colour: String,
+    bodyType: String,
+    payloadKg: Number,
+    fastagId: String,
+    ownerName: String,
+    purchaseDate: Date,
+    photos: [photoSub], // the first one is the cover
     odometer: { type: Number, default: 0, min: 0 },
     ownership: {
       type: String,

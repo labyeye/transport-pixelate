@@ -1,5 +1,5 @@
 import { Schema, model } from "mongoose";
-// Created directly in the database for now (no super-admin surface in this product).
+// Managed from the agency dashboard (crm/offers.routes.js).
 const offerSchema = new Schema(
   {
     code: {
@@ -9,6 +9,7 @@ const offerSchema = new Schema(
       uppercase: true,
       trim: true,
     },
+    description: String,
     discountType: {
       type: String,
       enum: ["bonus_months", "flat_rate", "percent_off"],

@@ -25,6 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { get, patch, post, put, del } from "@/services/api";
 import { errMsg } from "@/lib/errors";
 import { formatDate } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 // The API stores money as integer minor units (paise). Everything user-facing converts here.
 const toMinor = (v) => Math.round(Number(v) * 100);
@@ -79,7 +80,7 @@ function Receipt({ paymentId, onClose }) {
   return (
     <Modal title="Receipt" onClose={onClose}>
       {!data ? (
-        <p className="text-sm">Loading…</p>
+        <ContentSkeleton rows={3} />
       ) : (
         <div className="space-y-3 text-sm" id="receipt-print">
           <div className="text-center border-b-2 border-black pb-2">
@@ -243,7 +244,7 @@ function InvoiceDetail({ id, onClose }) {
   if (!inv)
     return (
       <Modal title="Invoice" onClose={onClose}>
-        <p className="text-sm">Loading…</p>
+        <ContentSkeleton rows={3} />
       </Modal>
     );
   const [stLabel, stCls] = STATUS[inv.status];

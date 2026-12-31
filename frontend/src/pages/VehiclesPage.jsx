@@ -26,7 +26,18 @@ import { del, get, patch, post, put } from "@/services/api";
 import { errMsg } from "@/lib/errors";
 const DOCS = ["insurance", "registration", "fitness", "permit", "pollution"];
 const toDate = (d) => (d ? d.slice(0, 10) : "");
-function VehicleForm({ vehicle, onClose }) {
+// Optional details: [key, label, type]
+const DETAILS = [
+  ["bodyType", "Body type (open, container, tanker…)"],
+  ["payloadKg", "Payload (kg)", "number"],
+  ["colour", "Colour"],
+  ["chassisNumber", "Chassis number"],
+  ["engineNumber", "Engine number"],
+  ["fastagId", "FASTag ID"],
+  ["ownerName", "Owner name (as on RC)"],
+  ["purchaseDate", "Purchase date", "date"],
+];
+export function VehicleForm({ vehicle, onClose }) {
   const qc = useQueryClient();
   const { toast } = useToast();
   const [f, setF] = useState({
@@ -41,6 +52,9 @@ function VehicleForm({ vehicle, onClose }) {
     odometer: vehicle?.odometer?.toString() ?? "0",
     ownership: vehicle?.ownership ?? "owned",
     branch: vehicle?.branch ?? "",
+    ...Object.fromEntries(
+      DETAILS.map(([k, , t]) => [k, t === "date" ? toDate(vehicle?.[k]) : (vehicle?.[k] ?? "").toString()]),
+    ),
   });
   const [docs, setDocs] = useState(
     Object.fromEntries(
@@ -58,6 +72,9 @@ function VehicleForm({ vehicle, onClose }) {
         make: f.make || undefined,
         model: f.model || undefined,
         branch: f.branch || undefined,
+        ...Object.fromEntries(
+          DETAILS.map(([k, , t]) => [k, f[k] === "" ? null : t === "number" ? Number(f[k]) : f[k]]),
+        ),
         documents: Object.fromEntries(
           DOCS.filter((d) => docs[d] || vehicle?.documents?.[d]?.expiryDate).map(
             (d) => [
@@ -73,6 +90,7 @@ function VehicleForm({ vehicle, onClose }) {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["vehicles"] });
+      qc.invalidateQueries({ queryKey: ["vehicle"] });
       qc.invalidateQueries({ queryKey: ["dashboard"] });
       toast({
         title: vehicle ? "Vehicle updated" : "Vehicle added",
@@ -200,6 +218,11 @@ function VehicleForm({ vehicle, onClose }) {
               onChange={set("branch")}
             />
           </Field>
+          {DETAILS.map(([k, label, type]) => (
+            <Field key={k} label={label}>
+              <input type={type ?? "text"} min={type === "number" ? 0 : undefined} className={inputCls} value={f[k]} onChange={set(k)} />
+            </Field>
+          ))}
         </div>
         <div>
           <p className="text-xs font-bold uppercase tracking-wider mb-2">

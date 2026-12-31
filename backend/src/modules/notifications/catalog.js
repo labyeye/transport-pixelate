@@ -93,6 +93,22 @@ export const EVENTS = {
     title: "{{subject}} {{document}} {{when}}",
     body: "{{subject}}'s {{document}} {{when}} (expiry {{expiry}}).",
   },
+  consignment_assigned: {
+    label: "Goods assigned to driver",
+    severity: "info",
+    channels: ["in_app", "sms"],
+    roles: [],
+    title: "Goods {{lr}} assigned",
+    body: "You are carrying {{lr}} from {{from}} to {{to}} in {{vehicle}}.",
+  },
+  eway_expiring: {
+    label: "E-way bill expiring",
+    severity: "critical",
+    channels: ["in_app", "email"],
+    roles: STAFF,
+    title: "E-way bill of {{lr}} {{when}}",
+    body: "E-way bill {{number}} ({{lr}}, {{vehicle}}) {{when}}: valid until {{until}}. Extend it on the e-way bill portal.",
+  },
   maintenance_due: {
     label: "Maintenance due",
     severity: "warning",

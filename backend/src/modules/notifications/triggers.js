@@ -39,6 +39,27 @@ async function context(trip) {
   return { vars, extra, driver };
 }
 
+export const consignmentAssigned = (c) =>
+  c.driver &&
+  safe(async () => {
+    const [d, v] = await Promise.all([
+      Driver.findById(c.driver).select("name phone user").lean(),
+      c.vehicle ? Vehicle.findById(c.vehicle).select("registrationNumber").lean() : null,
+    ]);
+    await notify("consignment_assigned", {
+      org: c.organization,
+      dedupeKey: `lr:${c._id}:${d._id}`,
+      vars: {
+        lr: c.lrNumber,
+        from: c.consignor.place || c.consignor.name,
+        to: c.consignee.place || c.consignee.name,
+        vehicle: v?.registrationNumber ?? "your vehicle",
+      },
+      extra: [{ userId: d.user ?? undefined, name: d.name, phone: d.phone }],
+      link: "/consignments",
+    });
+  });
+
 export const tripAssigned = (trip) =>
   trip.driver &&
   safe(async () => {

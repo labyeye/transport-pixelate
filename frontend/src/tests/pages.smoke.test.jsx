@@ -1,7 +1,7 @@
 // Mounts every routed page with a mocked API and fails on any runtime error (undefined component,
 // bad import, crash on empty data). `vite build` cannot catch these.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("react-leaflet", () => {
   const Stub = ({ children }) => <div data-testid="map">{children}</div>;
@@ -28,6 +28,7 @@ const ALL = [
   "expenses",
   "reports",
   "documents",
+  "consignments",
 ].flatMap((x) => [`${x}:read`, `${x}:write`]);
 const PERMS = [
   ...ALL,
@@ -43,6 +44,7 @@ const PERMS = [
   "settings:write",
   "requests:create",
   "requests:review",
+  "drivers:private",
 ];
 const USER = {
   id: "u1",
@@ -76,6 +78,22 @@ const DASH = {
   requests: { pending: 3 },
   costs: { fuel: 1000, expenses: 200, maintenance: 0, pendingExpenses: 1 },
   expiries: [],
+};
+
+const LR = {
+  _id: "c1",
+  lrNumber: "LR-00001",
+  date: "2030-03-04",
+  status: "booked",
+  consignor: { name: "Alpha <b>Traders</b>", place: "Bhopal" },
+  consignee: { name: "Beta Stores", place: "Indore" },
+  items: [{ name: "Cement", hsn: "2523", quantity: 100, unit: "BAG", taxableAmount: 60000, gstRate: 18 }],
+  invoice: { number: "INV-1", date: "2030-03-04" },
+  freight: { amount: 5000, advance: 1000, terms: "to_pay" },
+  totals: { total: 70800 },
+  eway: null,
+  ewayState: "missing",
+  history: [{ action: "booked", at: "2030-03-04T05:00:00Z" }],
 };
 
 function route(url) {
@@ -221,6 +239,17 @@ function route(url) {
     p === "/notifications/deliveries"
   )
     return { data: [], meta: page };
+  if (p === "/vehicles/v1")
+    return { data: { _id: "v1", registrationNumber: "MP04AB1234", make: "Tata", model: "407", status: "available", photos: [{ _id: "p1", label: "front" }] } };
+  if (p === "/drivers/d1")
+    return { data: { _id: "d1", name: "Ramesh Kumar", phone: "9000000001", staffRole: "driver", status: "active" } };
+  if (p === "/drivers/d1/activity") return { data: { trips: [], consignments: [], completed: 0, delivered: 0 } };
+  if (p === "/consignments/summary")
+    return { data: { booked: 1, inTransit: 0, ewayMissing: 1, ewayExpiring: 0, ewayExpired: 0 } };
+  if (p === "/consignments/c1") return { data: { ...LR, ewayIssues: ["Consignee PIN code is missing"], transporter: { name: "Demo" } } };
+  if (p === "/consignments") return { data: [LR], meta: { ...page, total: 1 } };
+  if (/^\/tracking\/(vehicles|drivers)\/\w+\/day$/.test(p))
+    return { data: { path: [], events: [], totalDistance: 0, stoppedMinutes: 0, movingMinutes: 0 } };
   return { data: [], meta: page };
 }
 
@@ -270,6 +299,9 @@ const ROUTES = [
   ["/billing", /Transport fees & billing/],
   ["/subscription", /Priced per active vehicle/],
   ["/alerts", /Alerts & geofences/],
+  ["/consignments", /Goods & e-way bills/],
+  ["/vehicles/v1", /MP04AB1234/],
+  ["/drivers/d1", /Ramesh Kumar/],
   ["/forgot-password", /Reset your password/],
 ];
 
@@ -301,6 +333,30 @@ describe("every page renders against mocked API data", () => {
       ).toEqual([]);
     });
   }
+
+  it("opens a consignment and prints it without letting typed text become HTML", async () => {
+    window.history.pushState({}, "", "/consignments");
+    const { default: App } = await import("../App.jsx");
+    render(<App />);
+    fireEvent.click(await screen.findByText("LR-00001", {}, { timeout: 8000 }));
+    await screen.findByText("Consignee PIN code is missing");
+    expect(screen.getByText("Download portal file").disabled).toBe(true);
+    const { lorryReceiptHTML } = await import("../lib/lorryReceipt.js");
+    const html = lorryReceiptHTML(LR);
+    expect(html).toContain("Alpha &lt;b&gt;Traders");
+    expect(html).not.toContain("<b>Traders");
+  });
+
+  it("shows the drivers board and a recorded day", async () => {
+    window.history.pushState({}, "", "/drivers/d1");
+    const { default: App } = await import("../App.jsx");
+    render(<App />);
+    for (const t of ["Documents", "Duty register", "Trips & goods", "Route history"])
+      fireEvent.click(await screen.findByRole("tab", { name: t }, { timeout: 8000 }));
+    const { pointAt } = await import("../components/common/DayTimeline.jsx");
+    const path = [[1, 1, 100], [2, 2, 200], [3, 3, 300]];
+    expect([50, 200, 299, 999].map((t) => pointAt(path, t)[0])).toEqual([1, 2, 2, 3]);
+  });
 
   it("dashboard shows trip, maintenance and cost cards", async () => {
     window.history.pushState({}, "", "/");

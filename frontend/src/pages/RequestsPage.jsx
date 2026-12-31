@@ -14,6 +14,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { get, post } from "@/services/api";
 import { errMsg } from "@/lib/errors";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const STATUS = {
   submitted: { label: "Submitted", tone: "blue" },
@@ -412,7 +413,7 @@ function Detail({ id, onClose }) {
   if (!r)
     return (
       <Modal title="Request" onClose={onClose}>
-        <p className="text-sm">Loading…</p>
+        <ContentSkeleton rows={3} />
       </Modal>
     );
   const mine = r.requester?._id === user.id;

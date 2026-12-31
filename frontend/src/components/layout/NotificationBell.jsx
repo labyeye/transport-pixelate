@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, Bell, CheckCircle2, Clock, Info } from "lucide-react";
 import { get, post } from "@/services/api";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 const timeAgo = (iso) => {
   const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000);
@@ -84,9 +85,7 @@ export function NotificationBell() {
           </div>
           <div className="max-h-80 overflow-y-auto">
             {list.isLoading ? (
-              <p className="py-8 text-center text-xs text-muted-foreground font-medium">
-                Loading…
-              </p>
+              <ContentSkeleton rows={3} />
             ) : !list.data?.length ? (
               <div className="flex flex-col items-center py-10 gap-2">
                 <Bell className="w-8 h-8 text-muted-foreground/30" />

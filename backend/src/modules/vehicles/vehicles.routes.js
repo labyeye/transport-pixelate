@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { Types } from "mongoose";
-import { Vehicle, VEHICLE_STATUSES } from "../../models/Vehicle.js";
+import { PHOTO_LABELS, Vehicle, VEHICLE_STATUSES } from "../../models/Vehicle.js";
 import { Driver } from "../../models/Driver.js";
 import { Trip, ACTIVE_STATUSES } from "../../models/Trip.js";
 import { Route } from "../../models/Route.js";
@@ -14,13 +14,16 @@ import { withResourceLocks, withTransaction } from "../../utils/withTransaction.
 import { escapeRegex, meta, pageQuery } from "../../utils/pagination.js";
 import { audit } from "../../models/AuditLog.js";
 import { assertVehicleQuota } from "../saas/subscription.service.js";
+import { photoUpload, savePhoto, sendPhoto } from "../documents/photos.js";
+import * as storage from "../documents/storage.js";
 const r = Router();
+const MAX_PHOTOS = 12;
 r.use(protect);
-// Indian registration format, e.g. MH12AB1234 / DL1CAB1234 (spaces/hyphens stripped first).
-const REG_RE = /^[A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}$/;
+// Indian registration format, e.g. MH12AB1234 / DL1CAB1234 / 22BH1234AA (spaces/hyphens stripped first).
+const REG_RE = /^([A-Z]{2}\d{1,2}[A-Z]{0,3}\d{4}|\d{2}BH\d{4}[A-Z]{1,2})$/;
 const normReg = (s) => s.replace(/[\s-]/g, "").toUpperCase();
 const nullableDate = z
-  .union([z.coerce.date(), z.null()])
+  .union([z.null(), z.coerce.date()]) // null first: coercing it would give 1970
   .optional();
 const docSchema = z
   .object({
@@ -50,6 +53,14 @@ const vehicleFields = {
   fuelType: z.enum(["diesel", "petrol", "cng", "electric", "hybrid", "other"]),
   tankCapacity: z.coerce.number().min(0).optional(),
   odometer: z.coerce.number().min(0),
+  chassisNumber: z.string().trim().max(30).nullish(),
+  engineNumber: z.string().trim().max(30).nullish(),
+  colour: z.string().trim().max(30).nullish(),
+  bodyType: z.string().trim().max(40).nullish(),
+  payloadKg: z.number().min(0).max(200000).nullish(),
+  fastagId: z.string().trim().max(40).nullish(),
+  ownerName: z.string().trim().max(100).nullish(),
+  purchaseDate: nullableDate,
   ownership: z.enum(["owned", "leased", "contracted"]),
   branch: z.string().trim().max(80).optional(),
   gpsDevice: z
@@ -195,6 +206,64 @@ r.put(
     await v.save();
     await audit(req, "vehicle.update", "Vehicle", v.id);
     res.json({ success: true, data: v });
+  }),
+);
+// ---- Photos ---------------------------------------------------------------------------------
+const findVehicle = async (req, select = "") => {
+  const v = await Vehicle.findOne({ _id: req.params.id, ...orgScope(req), archivedAt: null }).select(select);
+  if (!v) throw notFound("Vehicle not found");
+  return v;
+};
+r.post(
+  "/:id/photos",
+  requirePermission("vehicles:write"),
+  photoUpload,
+  ah(async (req, res) => {
+    const v = await findVehicle(req);
+    if (v.photos.length >= MAX_PHOTOS) throw conflict(`A vehicle can have up to ${MAX_PHOTOS} photos`);
+    const label = PHOTO_LABELS.includes(req.body.label) ? req.body.label : "other";
+    const photo = { ...(await savePhoto(req)), label };
+    const saved = await Vehicle.findOneAndUpdate(
+      { _id: v._id, [`photos.${MAX_PHOTOS - 1}`]: { $exists: false } },
+      { $push: { photos: photo } },
+      { new: true, runValidators: true },
+    );
+    if (!saved) {
+      await storage.remove(photo.storageKey);
+      throw conflict(`A vehicle can have up to ${MAX_PHOTOS} photos`);
+    }
+    await audit(req, "vehicle.photo_add", "Vehicle", v.id, { label });
+    res.status(201).json({ success: true, data: saved.photos });
+  }),
+);
+r.get(
+  "/:id/photos/:photoId",
+  requirePermission("vehicles:read"),
+  ah(async (req, res) => sendPhoto(res, (await findVehicle(req, "+photos.storageKey")).photos.id(req.params.photoId))),
+);
+r.post(
+  "/:id/photos/:photoId/cover",
+  requirePermission("vehicles:write"),
+  ah(async (req, res) => {
+    const v = await findVehicle(req, "+photos.storageKey");
+    const p = v.photos.id(req.params.photoId)?.toObject();
+    if (!p) throw notFound("Photo not found");
+    v.photos = [p, ...v.photos.toObject().filter((x) => String(x._id) !== String(p._id))];
+    await v.save();
+    res.json({ success: true, data: v.photos });
+  }),
+);
+r.delete(
+  "/:id/photos/:photoId",
+  requirePermission("vehicles:write"),
+  ah(async (req, res) => {
+    const v = await findVehicle(req, "+photos.storageKey");
+    const p = v.photos.id(req.params.photoId);
+    if (!p) throw notFound("Photo not found");
+    const saved = await Vehicle.findByIdAndUpdate(v._id, { $pull: { photos: { _id: p._id } } }, { new: true });
+    await storage.remove(p.storageKey);
+    await audit(req, "vehicle.photo_remove", "Vehicle", v.id);
+    res.json({ success: true, data: saved.photos });
   }),
 );
 // Status changes are explicit. A vehicle with an assigned driver can't be marked unavailable

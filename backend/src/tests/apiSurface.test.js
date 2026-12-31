@@ -18,6 +18,7 @@ const PUBLIC = new Set([
   "POST /api/v1/auth/login/otp/send",
   "POST /api/v1/auth/login/otp/verify",
   "POST /api/v1/tracking/ingest", // device key
+  "POST /api/v1/tracking/native/ping", // location-only token
   "POST /api/v1/billing/razorpay/webhook", // HMAC signature
   "GET /api/v1/platform/organizations", // platform admin key
   "PATCH /api/v1/platform/organizations/{id}/status", // platform admin key
@@ -39,6 +40,10 @@ const SELF_SCOPED = new Set([
   "POST /api/v1/auth/2fa/totp/verify",
   "POST /api/v1/auth/2fa/totp/disable",
   "GET /api/v1/subscription", // any signed-in user may see plan status; changes need settings:write
+  "GET /api/v1/support", // own tickets, or all of the organization's for settings:write
+  "POST /api/v1/support",
+  "POST /api/v1/support/{id}/reply",
+  "POST /api/v1/support/{id}/close",
   "GET /api/v1/documents",
   "POST /api/v1/documents",
   "GET /api/v1/documents/{id}",

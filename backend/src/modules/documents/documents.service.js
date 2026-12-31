@@ -5,6 +5,7 @@ import { Expense } from "../../models/Expense.js";
 import { Maintenance } from "../../models/Maintenance.js";
 import { FuelLog } from "../../models/FuelLog.js";
 import { TransportRequest } from "../../models/TransportRequest.js";
+import { Consignment } from "../../models/Consignment.js";
 import { can } from "../../utils/permissions.js";
 import { forbidden } from "../../utils/errors.js";
 import { Organization } from "../../models/Organization.js";
@@ -20,6 +21,7 @@ export const OWNER_PERMS = {
   expense: ["expenses:read", "expenses:write"],
   maintenance: ["maintenance:read", "maintenance:write"],
   fuel: ["expenses:read", "expenses:write"],
+  consignment: ["consignments:read", "consignments:write"],
 };
 const MODELS = {
   request: TransportRequest,
@@ -28,6 +30,7 @@ const MODELS = {
   expense: Expense,
   maintenance: Maintenance,
   fuel: FuelLog,
+  consignment: Consignment,
 };
 
 export async function ownerExists(org, ownerType, owner) {

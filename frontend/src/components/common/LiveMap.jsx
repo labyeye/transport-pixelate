@@ -30,8 +30,10 @@ function Fit({ points, focus }) {
   return null;
 }
 
-export function LiveMap({ markers, selectedId, onSelect, trail }) {
+/** `path` ([[lat, lng, ms]]), `stops` and `cursor` draw one recorded day; `markers` and `trail` the live board. */
+export function LiveMap({ markers, selectedId, onSelect, trail, path, stops = [], cursor }) {
   const withPos = markers.filter((m) => m.lat != null);
+  const day = path?.map(([lat, lng]) => ({ lat, lng }));
   const focus = withPos.find((m) => m.id === selectedId);
   return (
     <div className="border-2 border-black h-[420px] lg:h-full min-h-[320px]">
@@ -44,7 +46,29 @@ export function LiveMap({ markers, selectedId, onSelect, trail }) {
           attribution="&copy; OpenStreetMap contributors"
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        <Fit points={withPos} focus={focus} />
+        <Fit points={day ?? withPos} focus={focus} />
+        {day && (
+          <Polyline positions={day} pathOptions={{ color: "#024BAB", weight: 4 }} />
+        )}
+        {stops.map((s, i) => (
+          <CircleMarker
+            key={`stop${i}`}
+            center={[s.lat, s.lng]}
+            radius={8}
+            pathOptions={{ color: "#0a0a0a", weight: 2, fillColor: "#FA731C", fillOpacity: 1 }}
+          >
+            <Tooltip direction="top">
+              Stop {i + 1} · {s.minutes} min
+            </Tooltip>
+          </CircleMarker>
+        ))}
+        {cursor && (
+          <CircleMarker
+            center={[cursor[0], cursor[1]]}
+            radius={10}
+            pathOptions={{ color: "#0a0a0a", weight: 3, fillColor: "#00C48C", fillOpacity: 1 }}
+          />
+        )}
         {trail?.length > 1 && (
           <Polyline
             positions={trail.map((p) => [p.lat, p.lng])}

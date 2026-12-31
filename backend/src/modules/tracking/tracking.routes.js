@@ -1,5 +1,6 @@
 import { Router } from "express";
 import crypto from "crypto";
+import jwt from "jsonwebtoken";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 import { GpsDevice } from "../../models/GpsDevice.js";
@@ -9,6 +10,11 @@ import { Vehicle } from "../../models/Vehicle.js";
 import { Trip } from "../../models/Trip.js";
 import { TripEvent } from "../../models/TripEvent.js";
 import { Driver } from "../../models/Driver.js";
+import { DutySession } from "../../models/DutySession.js";
+import { User } from "../../models/User.js";
+import { can } from "../../utils/permissions.js";
+import { addressOf } from "../../utils/address.js";
+import { dayTimeline, ingestCrewPings } from "./duty.service.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { validate } from "../../middleware/validate.js";
 import { ah } from "../../utils/asyncHandler.js";
@@ -25,6 +31,7 @@ import { freshness, ingest } from "./tracking.service.js";
 
 const r = Router();
 const id = z.string().regex(/^[a-f\d]{24}$/i, "Invalid id");
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const safeEq = (a, b) =>
   a.length === b.length &&
@@ -94,107 +101,146 @@ r.post(
   }),
 );
 
+// ---- Driver phone, background service (its own narrow token, see /mobile/token) -----------------
+const fix = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  timestamp: z.coerce.date(),
+  speedKmh: z.coerce.number().min(0).max(300).optional(),
+  heading: z.coerce.number().min(0).max(360).optional(),
+  accuracyM: z.coerce.number().min(0).max(100000).optional(),
+});
+const mobileBody = z.object({ pings: z.array(fix).min(1).max(100) });
+
+r.post(
+  "/native/ping",
+  validate(mobileBody),
+  ah(async (req, res) => {
+    let claims;
+    try {
+      claims = jwt.verify((req.headers.authorization ?? "").slice(7), process.env.JWT_SECRET);
+    } catch {
+      throw unauthorized("Token invalid or expired");
+    }
+    const user = claims.typ === "track" && (await User.findById(claims.uid));
+    if (!user || user.status !== "active" || user.tokenVersion !== claims.tv || !can(user.role, "trips:operate"))
+      throw unauthorized("Token invalid or expired");
+    // Always 200 for a valid token: fixes outside a trip or duty are refused inside, and `active` stops the service.
+    res.json({ success: true, data: await ingestCrewPings(user, req.body.pings) });
+  }),
+);
+
 // ---- Everything below needs a user session ----------------------------------------------------
 r.use(protect);
 
-// Driver phone: allowed only while the user is the driver/attendant of a live trip (authorized tracking period).
-const mobileBody = z.object({
-  pings: z
-    .array(
-      z.object({
-        lat: z.coerce.number().min(-90).max(90),
-        lng: z.coerce.number().min(-180).max(180),
-        timestamp: z.coerce.date(),
-        speedKmh: z.coerce.number().min(0).max(300).optional(),
-        heading: z.coerce.number().min(0).max(360).optional(),
-        accuracyM: z.coerce.number().min(0).max(100000).optional(),
-      }),
-    )
-    .min(1)
-    .max(100),
-});
+// Driver phone: allowed only during their own trip or duty session.
 r.post(
   "/mobile/ping",
   requirePermission("trips:operate"),
   validate(mobileBody),
   ah(async (req, res) => {
-    const me = await Driver.findOne({
-      organization: req.user.organization,
-      user: req.user._id,
-      archivedAt: null,
-    }).select("_id");
-    if (!me) throw forbidden("Your account is not linked to a driver profile");
-    const candidateTrips = await Trip.find({
-      organization: req.user.organization,
-      status: { $in: ["in_progress", "delayed", "completed"] },
-      vehicle: { $ne: null },
-      $or: [{ driver: me._id }, { attendant: me._id }],
-    })
-      .select("_id vehicle status actualStart actualEnd scheduledDeparture")
-      .sort({ actualStart: -1, scheduledDeparture: -1 })
-      .limit(20)
-      .lean();
-    if (!candidateTrips.length)
-      throw forbidden(
-        "Location sharing is only allowed during your active trip",
-      );
+    const out = await ingestCrewPings(req.user, req.body.pings);
+    if (!out.linked) throw forbidden("Your account is not linked to a driver profile");
+    if (!out.matched)
+      throw forbidden("Location sharing is only allowed during your active trip or duty");
+    res.json({ success: true, data: out });
+  }),
+);
 
-    // MOB-05: match each ping either to a currently live trip or by fix timestamp to a recently completed trip.
-    const liveTrip = candidateTrips.find((t) =>
-      ["in_progress", "delayed"].includes(t.status),
+// The phone's background service outlives the short access token, so it gets its own token that can do
+// exactly one thing: send this person's location. It stops working when they are disabled or signed out everywhere.
+r.post(
+  "/mobile/token",
+  requirePermission("trips:operate"),
+  ah(async (req, res) => {
+    const token = jwt.sign(
+      { typ: "track", uid: req.user.id, tv: req.user.tokenVersion },
+      process.env.JWT_SECRET,
+      { expiresIn: "24h" },
     );
-    const groups = new Map();
-    const unmatched = [];
-    req.body.pings.forEach((p, idx) => {
-      const ts = +new Date(p.timestamp);
-      const match =
-        candidateTrips.find((t) => {
-          if (t.status === "completed") {
-            if (!t.actualStart || !t.actualEnd) return false;
-            return ts >= +new Date(t.actualStart) && ts <= +new Date(t.actualEnd);
-          }
-          if (t.actualStart && ts < +new Date(t.actualStart) - 2 * 60_000)
-            return false;
-          return true;
-        }) ?? (liveTrip && ts >= Date.now() - 24 * 3600_000 ? liveTrip : null);
-      if (!match) {
-        unmatched.push({ index: idx, reason: "Outside any active or completed trip window" });
-        return;
-      }
-      const key = String(match.vehicle);
-      const list = groups.get(key) ?? [];
-      list.push({
-        lat: p.lat,
-        lng: p.lng,
-        recordedAt: p.timestamp,
-        speedKmh: p.speedKmh,
-        heading: p.heading,
-        accuracyM: p.accuracyM,
-      });
-      groups.set(key, list);
+    res.json({ success: true, data: { token } });
+  }),
+);
+
+const dayQuery = z.object({ date: ymd.optional() });
+r.get(
+  "/vehicles/:vehicleId/day",
+  requirePermission("tracking:read"),
+  validate(dayQuery, "query"),
+  ah(async (req, res) => {
+    const v = await Vehicle.findOne({ _id: req.params.vehicleId, ...orgScope(req) }).select("_id");
+    if (!v) throw notFound("Vehicle not found");
+    res.json({
+      success: true,
+      data: await dayTimeline(req.user.organization, { vehicle: v._id }, req.query.date),
     });
+  }),
+);
+r.get(
+  "/drivers/:driverId/day",
+  requirePermission("tracking:read"),
+  validate(dayQuery, "query"),
+  ah(async (req, res) => {
+    const d = await Driver.findOne({ _id: req.params.driverId, ...orgScope(req) }).select("_id");
+    if (!d) throw notFound("Driver not found");
+    const day = await dayTimeline(req.user.organization, { driver: d._id }, req.query.date);
+    const duty = await DutySession.find({ ...orgScope(req), driver: d._id, date: day.date })
+      .populate("vehicle", "registrationNumber")
+      .sort({ startedAt: 1 })
+      .lean();
+    res.json({ success: true, data: { ...day, duty } });
+  }),
+);
 
-    if (!groups.size)
-      throw forbidden(
-        "Location sharing is only allowed during your active trip",
-      );
+// Live board by person: who is on duty, in which vehicle, and where they were last seen.
+r.get(
+  "/drivers",
+  requirePermission("tracking:read"),
+  ah(async (req, res) => {
+    const [people, open, positions] = await Promise.all([
+      Driver.find({ ...orgScope(req), archivedAt: null, staffRole: { $in: ["driver", "attendant"] } })
+        .select("name phone staffRole status photo.mimeType assignedVehicle user")
+        .populate("assignedVehicle", "registrationNumber")
+        .sort({ name: 1 })
+        .lean(),
+      DutySession.find({ ...orgScope(req), endedAt: null }).select("driver startedAt").lean(),
+      VehiclePosition.find({ ...orgScope(req), driver: { $ne: null } })
+        .sort({ recordedAt: 1 })
+        .populate("vehicle", "registrationNumber")
+        .lean(),
+    ]);
+    const duty = new Map(open.map((s) => [String(s.driver), s]));
+    const pos = new Map(positions.map((p) => [String(p.driver), p])); // the newest wins
+    res.json({
+      success: true,
+      data: people.map(({ user, ...d }) => {
+        const p = pos.get(String(d._id));
+        return {
+          driver: { ...d, hasLogin: !!user },
+          onDutySince: duty.get(String(d._id))?.startedAt ?? null,
+          position: p && {
+            lat: p.lat,
+            lng: p.lng,
+            speedKmh: p.speedKmh,
+            recordedAt: p.recordedAt,
+            vehicle: p.vehicle?.registrationNumber,
+          },
+          freshness: freshness(p?.recordedAt),
+        };
+      }),
+    });
+  }),
+);
 
-    let accepted = 0,
-      duplicates = 0,
-      rejected = [...unmatched];
-    for (const [vehicleId, pings] of groups.entries()) {
-      const r2 = await ingest({
-        org: req.user.organization,
-        vehicleId,
-        source: "mobile",
-        deviceId: null,
-        pings,
-      });
-      accepted += r2.accepted;
-      duplicates += r2.duplicates;
-      rejected.push(...(r2.rejected ?? []));
-    }
-    res.json({ success: true, data: { accepted, duplicates, rejected } });
+r.get(
+  "/address",
+  requirePermission("tracking:read"),
+  validate(
+    z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }),
+    "query",
+  ),
+  ah(async (req, res) => {
+    res.json({ success: true, data: { address: await addressOf(req.query.lat, req.query.lng) } });
   }),
 );
 
@@ -207,7 +253,7 @@ r.get(
     const vehicles = await Vehicle.find({ ...orgScope(req), archivedAt: null })
       .select("registrationNumber fleetNumber status category")
       .lean();
-    const [positions, trips, devices, anyPing] = await Promise.all([
+    const [positions, trips, devices, anyPing, duties] = await Promise.all([
       VehiclePosition.find(orgScope(req)).lean(),
       Trip.find({
         organization: org,
@@ -220,7 +266,12 @@ r.get(
         .lean(),
       GpsDevice.countDocuments({ ...orgScope(req), active: true }),
       LocationPing.exists(orgScope(req)),
+      DutySession.find({ ...orgScope(req), endedAt: null, vehicle: { $ne: null } })
+        .select("vehicle driver startedAt")
+        .populate("driver", "name phone")
+        .lean(),
     ]);
+    const duty = new Map(duties.map((d) => [String(d.vehicle), d]));
     const pos = new Map(positions.map((p) => [String(p.vehicle), p]));
     const live = new Map(
       trips.filter((t) => t.vehicle).map((t) => [String(t.vehicle), t]),
@@ -261,6 +312,9 @@ r.get(
             }
           : null,
         freshness: freshness(p?.recordedAt, now),
+        onDuty: duty.has(String(v._id))
+          ? { driver: duty.get(String(v._id)).driver, since: duty.get(String(v._id)).startedAt }
+          : null,
         trip: t
           ? {
               _id: t._id,

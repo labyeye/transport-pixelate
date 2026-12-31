@@ -14,6 +14,11 @@ import { audit } from "../../models/AuditLog.js";
 import { dateInZone } from "../../utils/time.js";
 import { applyTransition } from "../trips/trip.service.js";
 import { assertActive } from "../saas/subscription.service.js";
+import { Consignment } from "../../models/Consignment.js";
+import { DutySession } from "../../models/DutySession.js";
+import { deliver } from "../consignments/consignments.routes.js";
+import { photoUpload } from "../documents/photos.js";
+import { endDuty, startDuty } from "../tracking/duty.service.js";
 import { emergencyReported } from "../notifications/triggers.js";
 
 // Endpoints for the mobile app. Everything is scoped to the signed-in person's own staff profile and trips.
@@ -83,7 +88,7 @@ r.get(
     const org = await Organization.findById(req.user.organization).select(
       "name timezone",
     );
-    const [live, staff, vehicle] = await Promise.all([
+    const [live, staff, vehicle, duty] = await Promise.all([
       Trip.findOne({
         organization: req.user.organization,
         status: { $in: ["in_progress", "delayed"] },
@@ -105,6 +110,7 @@ r.get(
             .select("registrationNumber status")
             .lean()
         : null,
+      DutySession.findOne({ driver: driver._id, endedAt: null }).select("startedAt").lean(),
     ]);
     res.json({
       success: true,
@@ -119,6 +125,7 @@ r.get(
           emergencyContact: driver.emergencyContact,
         },
         vehicle,
+        duty: duty && { since: duty.startedAt },
         organization: { name: org.name, timezone: org.timezone },
         activeTrip: live,
         contacts: staff.map((s) => ({
@@ -276,6 +283,79 @@ r.post(
       success: true,
       data: { status: trip.status, actualEnd: trip.actualEnd },
     });
+  }),
+);
+
+// ---- Duty: like check-in / check-out. Location may be shared while it is on. ----
+const at = z.object({
+  location: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
+});
+r.post(
+  "/duty/start",
+  validate(at),
+  ah(async (req, res) => {
+    await assertActive(req.user.organization);
+    const driver = await me(req);
+    if (["suspended", "inactive", "on_leave"].includes(driver.status))
+      throw conflict(`You are marked ${driver.status.replace("_", " ")}. Contact dispatch.`);
+    const s = await startDuty(driver, req.body.location);
+    await audit(req, "driver.duty_start", "Driver", driver.id);
+    res.json({ success: true, data: { since: s.startedAt, tracking: !!driver.assignedVehicle } });
+  }),
+);
+r.post(
+  "/duty/end",
+  validate(at),
+  ah(async (req, res) => {
+    const driver = await me(req);
+    const open = await DutySession.findOne({ driver: driver._id, endedAt: null });
+    if (!open) return res.json({ success: true, data: null, repeated: true });
+    const s = await endDuty(open, { by: "self", location: req.body.location });
+    await audit(req, "driver.duty_end", "Driver", driver.id);
+    res.json({ success: true, data: { startedAt: s.startedAt, endedAt: s.endedAt, km: s.km } });
+  }),
+);
+r.get(
+  "/duty",
+  ah(async (req, res) => {
+    const driver = await me(req);
+    const list = await DutySession.find({ driver: driver._id }).sort({ startedAt: -1 }).limit(60)
+      .select("date startedAt endedAt km endedBy").lean();
+    res.json({ success: true, data: list });
+  }),
+);
+
+// ---- Goods this driver is carrying ----
+const DAY = 86_400_000;
+const mine = (req, driver) => ({ organization: req.user.organization, driver: driver._id });
+r.get(
+  "/consignments",
+  ah(async (req, res) => {
+    const driver = await me(req);
+    const list = await Consignment.find({
+      ...mine(req, driver),
+      $or: [
+        { status: { $in: ["booked", "in_transit"] } },
+        { status: "delivered", "delivery.at": { $gte: new Date(Date.now() - 7 * DAY) } },
+      ],
+    })
+      // Freight and invoice values are office information.
+      .select("lrNumber status date consignor consignee items.name items.quantity items.unit packages weightKg eway notes dispatchedAt delivery.at delivery.receivedBy vehicle")
+      .populate("vehicle", "registrationNumber")
+      .sort({ status: -1, createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({ success: true, data: list });
+  }),
+);
+r.post(
+  "/consignments/:id/deliver",
+  photoUpload,
+  ah(async (req, res) => {
+    const driver = await me(req);
+    const c = await Consignment.findOne({ _id: req.params.id, ...mine(req, driver) });
+    if (!c) throw notFound("Consignment not found");
+    await deliver(req, res, c);
   }),
 );
 

@@ -12,6 +12,7 @@ import { errMsg } from "@/lib/errors";
 import { buildInvoiceHTML } from "@/lib/buildInvoiceHTML";
 import { openPrintWindow } from "@/lib/printWindow";
 import { formatDate } from "@/lib/utils";
+import { ContentSkeleton } from "@/components/ui/content-skeleton";
 
 // The API works in paise.
 const rupees = (paise) =>
@@ -37,7 +38,7 @@ export default function SubscriptionPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
   const canManage = can("settings:write");
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ["subscription"],
     queryFn: async () => (await get("/subscription")).data,
   });
@@ -161,6 +162,13 @@ export default function SubscriptionPage() {
         ? `Trial · ${Math.max(s.daysLeft, 0)} day${s.daysLeft === 1 ? "" : "s"} left`
         : "Active";
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  if (isLoading)
+    return (
+      <AppLayout title="Subscription">
+        <ContentSkeleton variant="dashboard" rows={3} />
+      </AppLayout>
+    );
 
   return (
     <AppLayout title="Subscription">

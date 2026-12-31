@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { Vehicle } from "../../models/Vehicle.js";
 import { Driver } from "../../models/Driver.js";
+import { DutySession } from "../../models/DutySession.js";
 import { protect, requirePermission, orgScope } from "../../middleware/auth.js";
 import { Trip } from "../../models/Trip.js";
 import { Organization } from "../../models/Organization.js";
@@ -49,6 +50,14 @@ r.get(
         ])
       )[0]?.t ?? 0;
 
+    // On duty = on a trip, or duty started from the phone.
+    const onDuty = await Driver.countDocuments({
+      ...scope,
+      $or: [
+        { status: "on_duty" },
+        { _id: { $in: await DutySession.distinct("driver", { organization: org, endedAt: null }) } },
+      ],
+    });
     const [
       vehicleStatus,
       driverStatus,
@@ -181,7 +190,7 @@ r.get(
         },
         drivers: {
           total: sum(driverStatus),
-          onDuty: count(driverStatus, "on_duty"),
+          onDuty,
           onLeave: count(driverStatus, "on_leave"),
         },
         trips: {

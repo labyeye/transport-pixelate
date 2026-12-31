@@ -4,7 +4,7 @@ const organizationSchema = new Schema(
     name: { type: String, required: true, trim: true },
     category: {
       type: String,
-      enum: ["school", "employee", "institution", "contractor", "other"],
+      enum: ["school", "employee", "institution", "contractor", "goods", "other"],
       default: "school",
     },
     phone: { type: String, trim: true },

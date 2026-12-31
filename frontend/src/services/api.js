@@ -28,9 +28,13 @@ const timeoutSignal = (ms) =>
     ? AbortSignal.timeout(ms)
     : undefined;
 
+// The refresh cookie works once: a second request with the same one reads as theft and signs the user out.
+// So one refresh at a time in this tab, and (Web Locks) across tabs, where the next tab sends the new cookie.
+const oneTabAtATime = (fn) => (navigator.locks ? navigator.locks.request("nt-refresh", fn) : fn());
+
 let refreshing = null;
-async function refresh() {
-  refreshing ??= fetch(`${BASE}/auth/refresh`, {
+export async function refresh() {
+  refreshing ??= oneTabAtATime(() => fetch(`${BASE}/auth/refresh`, {
     method: "POST",
     credentials: "include",
     headers: {
@@ -39,7 +43,7 @@ async function refresh() {
     },
     body: JSON.stringify({}),
     signal: timeoutSignal(DEFAULT_TIMEOUT_MS),
-  })
+  }))
     .then(async (r) => {
       if (!r.ok) return false;
       const j = await r.json();
@@ -133,6 +137,13 @@ export async function upload(path, form, method = "POST") {
   return json;
 }
 
+// A private picture as a Blob (see AuthImage).
+export async function fetchBlob(path) {
+  const res = await fetchWithAuth(`${BASE}${path}`, () => ({}));
+  if (!res.ok) throw new ApiError(res.status, "Could not load the picture");
+  return res.blob();
+}
+
 // Authenticated file fetch: files have no public URL, so the browser gets a blob via the API.
 export async function openFile(
   path,
@@ -155,11 +166,14 @@ export async function openFile(
 }
 
 // Authenticated download of a generated file (e.g. a CSV).
-export async function downloadFile(path, filename) {
-  const res = await fetchWithAuth(`${BASE}${path}`, () => ({}), { timeoutMs: 60_000 });
+export async function downloadFile(path, filename, body) {
+  const init = body
+    ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }
+    : {};
+  const res = await fetchWithAuth(`${BASE}${path}`, () => init, { timeoutMs: 60_000 });
   if (!res.ok) {
     const j = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, j.message ?? "Download failed");
+    throw new ApiError(res.status, j.message ?? "Download failed", j.errors);
   }
   const url = URL.createObjectURL(await res.blob());
   const a = document.createElement("a");

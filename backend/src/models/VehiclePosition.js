@@ -5,6 +5,7 @@ const posSchema = new Schema({
   organization: { type: Schema.Types.ObjectId, required: true },
   vehicle: { type: Schema.Types.ObjectId, ref: "Vehicle", required: true },
   trip: { type: Schema.Types.ObjectId, ref: "Trip" },
+  driver: { type: Schema.Types.ObjectId, ref: "Driver" },
   source: String,
   lat: Number,
   lng: Number,

@@ -8,6 +8,7 @@ export const OWNER_TYPES = [
   "maintenance",
   "fuel",
   "request",
+  "consignment",
 ];
 export const DOC_TYPES = [
   "registration",
@@ -16,10 +17,13 @@ export const DOC_TYPES = [
   "permit",
   "pollution", // vehicle
   "licence",
-  "identity", // driver
+  "identity",
+  "medical",
+  "police_verification", // driver
   "receipt",
   "invoice",
   "attachment",
+  "eway_bill",
   "other",
 ];
 

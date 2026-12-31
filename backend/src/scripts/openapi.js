@@ -12,6 +12,7 @@ const PUBLIC = new Map([
   ["POST /api/v1/auth/2fa/verify", "Second sign-in step: temp token + authenticator code"],
   ["POST /api/v1/auth/login/otp/send", "WhatsApp OTP sign-in; always answers the same way"],
   ["POST /api/v1/auth/login/otp/verify", "Rate limited; code burns after 5 misses"],
+  ["POST /api/v1/tracking/native/ping", "Driver phone; needs the location-only token from /tracking/mobile/token"],
   ["GET /api/v1/health", "Liveness/readiness"],
 ]);
 const DEVICE = "POST /api/v1/tracking/ingest";

@@ -29,7 +29,11 @@ import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 import subscriptionRoutes from "./modules/saas/subscription.routes.js";
 import alertRoutes from "./modules/alerts/alerts.routes.js";
 import creditsRoutes from "./modules/credits/credits.routes.js";
+import consignmentRoutes from "./modules/consignments/consignments.routes.js";
 import platformRoutes from "./modules/saas/platform.routes.js";
+import supportRoutes from "./modules/support/support.routes.js";
+import nestoRoutes from "./modules/nesto/nesto.routes.js";
+import { mountCrm } from "./crm/index.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 export function createApp(allowedOrigins) {
   const app = express();
@@ -65,7 +69,8 @@ export function createApp(allowedOrigins) {
               const claims = JSON.parse(
                 Buffer.from(payload, "base64url").toString("utf8"),
               );
-              if (claims?.id) return `u:${claims.id}`;
+              const uid = claims?.id ?? claims?.uid; // uid: location token
+              if (uid) return `u:${uid}`;
             } catch {
               /* fall through to IP */
             }
@@ -76,6 +81,7 @@ export function createApp(allowedOrigins) {
       validate: { keyGeneratorIpFallback: false },
     }),
   );
+  mountCrm(app); // usage telemetry + the agency dashboard's API; outside /api/v1 on purpose
   // Readiness: 503 when the database isn't connected, so load balancers stop sending traffic.
   app.get("/api/v1/health", (_req, res) => {
     const up = mongoose.connection.readyState === 1;
@@ -109,7 +115,10 @@ export function createApp(allowedOrigins) {
   app.use("/api/v1/credits", creditsRoutes);
   app.use("/api/v1/driver", driverRoutes2);
   app.use("/api/v1/dashboard", dashboardRoutes);
+  app.use("/api/v1/consignments", consignmentRoutes);
+  app.use("/api/v1/support", supportRoutes);
   app.use("/api/v1/platform", platformRoutes);
+  app.use("/api/nesto", nestoRoutes); // read-only data for the Nesto assistant; off until NESTO_URL is set
   app.use((_req, res) =>
     res.status(404).json({ success: false, message: "Not found" }),
   );

@@ -25,6 +25,7 @@ All paths are under the same origin as the API; responses are `{ success, data, 
 | POST | `/api/v1/auth/2fa/totp/setup` | signed in | — |
 | POST | `/api/v1/auth/2fa/totp/verify` | signed in | — |
 | POST | `/api/v1/auth/2fa/verify` | public | — |
+| POST | `/api/v1/auth/accept-terms` | signed in | — |
 | POST | `/api/v1/auth/change-password` | signed in | — |
 | POST | `/api/v1/auth/forgot-password` | public | — |
 | POST | `/api/v1/auth/login` | public | — |
@@ -69,6 +70,38 @@ All paths are under the same origin as the API; responses are `{ success, data, 
 | POST | `/api/v1/billing/razorpay/verify` | signed in | billing:collect |
 | POST | `/api/v1/billing/razorpay/webhook` | signature | — |
 
+## consignments
+
+| Method | Path | Access | Permissions |
+|---|---|---|---|
+| GET | `/api/v1/consignments` | signed in | consignments:read |
+| POST | `/api/v1/consignments` | signed in | consignments:write |
+| GET | `/api/v1/consignments/{id}` | signed in | consignments:read |
+| PUT | `/api/v1/consignments/{id}` | signed in | consignments:write |
+| POST | `/api/v1/consignments/{id}/cancel` | signed in | consignments:write |
+| POST | `/api/v1/consignments/{id}/deliver` | signed in | consignments:write |
+| GET | `/api/v1/consignments/{id}/delivery-photo` | signed in | consignments:read |
+| POST | `/api/v1/consignments/{id}/dispatch` | signed in | consignments:write |
+| POST | `/api/v1/consignments/{id}/eway` | signed in | consignments:write |
+| POST | `/api/v1/consignments/{id}/eway/cancel` | signed in | consignments:write |
+| POST | `/api/v1/consignments/{id}/eway/extend` | signed in | consignments:write |
+| POST | `/api/v1/consignments/{id}/eway/vehicle` | signed in | consignments:write |
+| POST | `/api/v1/consignments/{id}/eway/vehicle-file` | signed in | consignments:write |
+| POST | `/api/v1/consignments/eway-file` | signed in | consignments:write |
+| GET | `/api/v1/consignments/summary` | signed in | consignments:read |
+
+## credits
+
+| Method | Path | Access | Permissions |
+|---|---|---|---|
+| GET | `/api/v1/credits/balance` | signed in | settings:write |
+| GET | `/api/v1/credits/estimate` | signed in | settings:write |
+| GET | `/api/v1/credits/ledger` | signed in | settings:write |
+| GET | `/api/v1/credits/packs` | signed in | settings:write |
+| POST | `/api/v1/credits/topup` | signed in | settings:write |
+| POST | `/api/v1/credits/topup/verify` | signed in | settings:write |
+| GET | `/api/v1/credits/topups` | signed in | settings:write |
+
 ## dashboard
 
 | Method | Path | Access | Permissions |
@@ -94,6 +127,11 @@ All paths are under the same origin as the API; responses are `{ success, data, 
 
 | Method | Path | Access | Permissions |
 |---|---|---|---|
+| GET | `/api/v1/driver/consignments` | signed in | trips:operate |
+| POST | `/api/v1/driver/consignments/{id}/deliver` | signed in | trips:operate |
+| GET | `/api/v1/driver/duty` | signed in | trips:operate |
+| POST | `/api/v1/driver/duty/end` | signed in | trips:operate |
+| POST | `/api/v1/driver/duty/start` | signed in | trips:operate |
 | GET | `/api/v1/driver/me` | signed in | trips:operate |
 | GET | `/api/v1/driver/trips` | signed in | trips:operate |
 | POST | `/api/v1/driver/trips/{id}/complete` | signed in | trips:operate |
@@ -110,6 +148,14 @@ All paths are under the same origin as the API; responses are `{ success, data, 
 | DELETE | `/api/v1/drivers/{id}` | signed in | drivers:write |
 | GET | `/api/v1/drivers/{id}` | signed in | drivers:read |
 | PUT | `/api/v1/drivers/{id}` | signed in | drivers:write |
+| GET | `/api/v1/drivers/{id}/activity` | signed in | drivers:read |
+| GET | `/api/v1/drivers/{id}/duty` | signed in | drivers:read |
+| POST | `/api/v1/drivers/{id}/duty/end` | signed in | drivers:write |
+| DELETE | `/api/v1/drivers/{id}/photo` | signed in | drivers:write |
+| GET | `/api/v1/drivers/{id}/photo` | signed in | drivers:read |
+| POST | `/api/v1/drivers/{id}/photo` | signed in | drivers:write |
+| GET | `/api/v1/drivers/{id}/private` | signed in | drivers:private |
+| PUT | `/api/v1/drivers/{id}/private` | signed in | drivers:private |
 | PATCH | `/api/v1/drivers/{id}/status` | signed in | drivers:write |
 
 ## expenses
@@ -178,6 +224,16 @@ All paths are under the same origin as the API; responses are `{ success, data, 
 | PUT | `/api/v1/passengers/{id}` | signed in | passengers:write |
 | POST | `/api/v1/passengers/{id}/assignments` | signed in | passengers:write |
 | DELETE | `/api/v1/passengers/{id}/assignments/{aid}` | signed in | passengers:write |
+| POST | `/api/v1/passengers/bulk-archive` | signed in | passengers:write |
+| POST | `/api/v1/passengers/import` | signed in | passengers:write |
+
+## platform
+
+| Method | Path | Access | Permissions |
+|---|---|---|---|
+| GET | `/api/v1/platform/organizations` | public | — |
+| GET | `/api/v1/platform/organizations/{id}/export` | public | — |
+| PATCH | `/api/v1/platform/organizations/{id}/status` | public | — |
 
 ## reports
 
@@ -225,22 +281,38 @@ All paths are under the same origin as the API; responses are `{ success, data, 
 | Method | Path | Access | Permissions |
 |---|---|---|---|
 | GET | `/api/v1/subscription` | signed in | — |
+| GET | `/api/v1/subscription/invoices` | signed in | settings:write |
 | POST | `/api/v1/subscription/order` | signed in | settings:write |
 | POST | `/api/v1/subscription/quote` | signed in | settings:write |
 | POST | `/api/v1/subscription/verify` | signed in | settings:write |
+
+## support
+
+| Method | Path | Access | Permissions |
+|---|---|---|---|
+| GET | `/api/v1/support` | signed in | — |
+| POST | `/api/v1/support` | signed in | — |
+| POST | `/api/v1/support/{id}/close` | signed in | — |
+| POST | `/api/v1/support/{id}/reply` | signed in | — |
 
 ## tracking
 
 | Method | Path | Access | Permissions |
 |---|---|---|---|
+| GET | `/api/v1/tracking/address` | signed in | tracking:read |
 | GET | `/api/v1/tracking/devices` | signed in | tracking:write |
 | POST | `/api/v1/tracking/devices` | signed in | tracking:write |
 | DELETE | `/api/v1/tracking/devices/{id}` | signed in | tracking:write |
 | PATCH | `/api/v1/tracking/devices/{id}` | signed in | tracking:write |
 | POST | `/api/v1/tracking/devices/{id}/rotate-key` | signed in | tracking:write |
+| GET | `/api/v1/tracking/drivers` | signed in | tracking:read |
+| GET | `/api/v1/tracking/drivers/{driverId}/day` | signed in | tracking:read |
 | POST | `/api/v1/tracking/ingest` | device key | — |
 | POST | `/api/v1/tracking/mobile/ping` | signed in | trips:operate |
+| POST | `/api/v1/tracking/mobile/token` | signed in | trips:operate |
+| POST | `/api/v1/tracking/native/ping` | public | — |
 | GET | `/api/v1/tracking/vehicles` | signed in | tracking:read |
+| GET | `/api/v1/tracking/vehicles/{vehicleId}/day` | signed in | tracking:read |
 | GET | `/api/v1/tracking/vehicles/{vehicleId}/history` | signed in | tracking:read |
 
 ## trip-schedules
@@ -264,7 +336,7 @@ All paths are under the same origin as the API; responses are `{ success, data, 
 | GET | `/api/v1/trips/{id}/events` | signed in | trips:read |
 | POST | `/api/v1/trips/{id}/events` | signed in | trips:operate |
 | POST | `/api/v1/trips/{id}/events/{eventId}/correct` | signed in | trips:dispatch |
-| GET | `/api/v1/trips/{id}/manifest` | signed in | passengers:read |
+| GET | `/api/v1/trips/{id}/manifest` | signed in | passengers:read, trips:operate |
 | POST | `/api/v1/trips/{id}/replace` | signed in | trips:dispatch |
 | POST | `/api/v1/trips/{id}/transition` | signed in | trips:dispatch |
 
@@ -290,4 +362,8 @@ All paths are under the same origin as the API; responses are `{ success, data, 
 | GET | `/api/v1/vehicles/{id}` | signed in | vehicles:read |
 | PUT | `/api/v1/vehicles/{id}` | signed in | vehicles:write |
 | POST | `/api/v1/vehicles/{id}/assign-driver` | signed in | vehicles:write, drivers:write |
+| POST | `/api/v1/vehicles/{id}/photos` | signed in | vehicles:write |
+| DELETE | `/api/v1/vehicles/{id}/photos/{photoId}` | signed in | vehicles:write |
+| GET | `/api/v1/vehicles/{id}/photos/{photoId}` | signed in | vehicles:read |
+| POST | `/api/v1/vehicles/{id}/photos/{photoId}/cover` | signed in | vehicles:write |
 | PATCH | `/api/v1/vehicles/{id}/status` | signed in | vehicles:write |

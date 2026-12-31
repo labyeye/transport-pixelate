@@ -13,6 +13,9 @@ export const PERMISSIONS = [
   "vehicles:write",
   "drivers:read",
   "drivers:write",
+  "drivers:private", // identity, bank and pay details
+  "consignments:read",
+  "consignments:write",
   "routes:read",
   "routes:write",
   "trips:read",
@@ -45,6 +48,8 @@ export const ROLE_PERMISSIONS = {
   owner: all,
   admin: all,
   dispatcher: [
+    "consignments:read",
+    "consignments:write",
     "vehicles:read",
     "drivers:read",
     "routes:read",
@@ -63,6 +68,8 @@ export const ROLE_PERMISSIONS = {
     "reports:read",
   ],
   accountant: [
+    "consignments:read",
+    "consignments:write",
     "vehicles:read",
     "expenses:read",
     "expenses:write",

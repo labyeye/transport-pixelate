@@ -7,6 +7,7 @@ export const DRIVER_STATUSES = [
   "suspended",
   "inactive",
 ];
+export const PRIVATE_SECRET = ["aadhaar", "pan", "bankAccount"]; // encrypted at rest
 const driverSchema = new Schema(
   {
     organization: {
@@ -24,10 +25,54 @@ const driverSchema = new Schema(
     phone: { type: String, required: true, trim: true },
     email: { type: String, lowercase: true, trim: true },
     address: String,
-    emergencyContact: { name: String, phone: String },
+    permanentAddress: String,
+    alternatePhone: String,
+    employeeId: { type: String, trim: true },
+    photo: {
+      storageKey: { type: String, select: false }, // never sent to clients
+      mimeType: String,
+      updatedAt: Date,
+    },
+    dateOfBirth: Date,
+    gender: { type: String, enum: ["male", "female", "other", null] },
+    bloodGroup: String,
+    fatherName: String,
+    maritalStatus: { type: String, enum: ["single", "married", "other", null] },
+    languages: String,
+    experienceYears: Number,
+    previousEmployer: String,
+    shift: String,
+    policeVerification: {
+      status: { type: String, enum: ["pending", "verified", "rejected"], default: "pending" },
+      date: Date,
+    },
+    medicalExpiry: Date,
+    notes: String,
+    // Identity, bank and pay details. Loaded only by the /private endpoints (drivers:private).
+    private: {
+      type: new Schema(
+        {
+          aadhaar: String,
+          pan: String,
+          bankAccount: String,
+          bankName: String,
+          bankHolder: String,
+          ifsc: String,
+          uan: String,
+          esic: String,
+          salaryType: { type: String, enum: ["monthly", "daily", "per_trip", "per_km", null] },
+          salaryAmount: Number,
+        },
+        { _id: false },
+      ),
+      select: false,
+    },
+    emergencyContact: { name: String, phone: String, relation: String },
     licence: {
       number: { type: String, uppercase: true, trim: true },
       class: String,
+      issueDate: Date,
+      authority: String,
       expiryDate: Date,
     },
     joiningDate: Date,

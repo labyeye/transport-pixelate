@@ -288,6 +288,7 @@ export default function OnboardingPage() {
                     <option value="employee">Employee transport</option>
                     <option value="institution">Institution</option>
                     <option value="contractor">Transport contractor</option>
+                    <option value="goods">Goods transport / logistics</option>
                     <option value="other">Other</option>
                   </select>
                 </Field>

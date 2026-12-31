@@ -1,5 +1,6 @@
 import { LocationPing } from "../../models/LocationPing.js";
 import { VehiclePosition } from "../../models/VehiclePosition.js";
+import { DutySession } from "../../models/DutySession.js";
 import { Trip } from "../../models/Trip.js";
 import { emitToOrg } from "../../realtime.js";
 import { badRequest } from "../../utils/errors.js";
@@ -35,7 +36,7 @@ export function validatePing(p, now = Date.now()) {
  * Store pings for one vehicle. Duplicates (same device + fix time) are ignored. The vehicle's latest
  * position only moves forward in device time, so late-arriving buffered fixes never rewind it.
  */
-export async function ingest({ org, vehicleId, source, deviceId, pings }) {
+export async function ingest({ org, vehicleId, source, deviceId, driverId, pings }) {
   const now = Date.now();
   const valid = [];
   const rejected = [];
@@ -53,11 +54,17 @@ export async function ingest({ org, vehicleId, source, deviceId, pings }) {
     organization: org,
     vehicle: vehicleId,
     status: { $in: ["in_progress", "delayed"] },
-  }).select("_id");
+  }).select("_id driver");
+  const driver =
+    driverId ??
+    trip?.driver ??
+    (await DutySession.findOne({ organization: org, vehicle: vehicleId, endedAt: null }).select("driver").lean())
+      ?.driver;
   const docs = valid.map((p) => ({
     organization: org,
     vehicle: vehicleId,
     trip: trip?._id,
+    driver,
     device: deviceId,
     source,
     lat: p.lat,
@@ -114,6 +121,7 @@ export async function ingest({ org, vehicleId, source, deviceId, pings }) {
       {
         $set: {
           trip: trip?._id,
+          driver,
           source,
           lat: newest.lat,
           lng: newest.lng,
@@ -134,6 +142,7 @@ export async function ingest({ org, vehicleId, source, deviceId, pings }) {
           organization: org,
           vehicle: vehicleId,
           trip: trip?._id,
+          driver,
           source,
           lat: newest.lat,
           lng: newest.lng,
@@ -154,6 +163,7 @@ export async function ingest({ org, vehicleId, source, deviceId, pings }) {
       {
         vehicleId: String(vehicleId),
         tripId: trip ? String(trip._id) : null,
+        driverId: driver ? String(driver) : null,
         lat: newest.lat,
         lng: newest.lng,
         speedKmh: newest.speedKmh,

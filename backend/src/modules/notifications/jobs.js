@@ -5,6 +5,8 @@ import { Trip } from "../../models/Trip.js";
 import { Vehicle } from "../../models/Vehicle.js";
 import { Driver } from "../../models/Driver.js";
 import { Maintenance } from "../../models/Maintenance.js";
+import { Consignment } from "../../models/Consignment.js";
+import { closeForgottenDuty } from "../tracking/duty.service.js";
 import { notify, retryDue } from "./notify.service.js";
 import { DAY, daysLeft, findReminderDue, soonWindow } from "../documents/documents.service.js";
 import { ensureSubscription, evaluate } from "../saas/subscription.service.js";
@@ -125,12 +127,15 @@ export async function documentReminders(org, now = Date.now()) {
     organization: org,
     archivedAt: null,
   })
-    .select("name licence")
+    .select("name licence medicalExpiry")
     .lean();
   const dNameById = new Map(drivers.map((d) => [String(d._id), d.name]));
-  for (const d of drivers)
+  for (const d of drivers) {
     if (d.licence?.expiryDate && d.licence.expiryDate <= horizon)
       await raise(d.name, "licence", d.licence.expiryDate, `d:${d._id}:licence`);
+    if (d.medicalExpiry && d.medicalExpiry <= horizon)
+      await raise(d.name, "medical certificate", d.medicalExpiry, `d:${d._id}:medical`);
+  }
 
   // BL-13: canonical Document collection reminders (vehicle, driver AND organization documents).
   const canonicalDue = await findReminderDue(org, now);
@@ -193,6 +198,36 @@ export async function maintenanceDue(org, tz, now = Date.now()) {
   return list.length;
 }
 
+/** Goods on the road whose e-way bill runs out within a day, and again within 8 hours and once expired. */
+export async function ewayReminders(org, tz, now = Date.now()) {
+  const list = await Consignment.find({
+    organization: org,
+    status: "in_transit",
+    "eway.status": "active",
+    "eway.validUpto": { $lte: new Date(now + DAY) },
+  })
+    .populate("vehicle", "registrationNumber")
+    .lean();
+  for (const c of list) {
+    const hours = (c.eway.validUpto - now) / 3_600_000;
+    const stage = hours <= 0 ? 0 : hours <= 8 ? 8 : 24;
+    await notify("eway_expiring", {
+      org,
+      // The date is part of the key: an extension arms the reminders again.
+      dedupeKey: `eway:${c._id}:${+c.eway.validUpto}:${stage}`,
+      link: "/consignments",
+      vars: {
+        lr: c.lrNumber,
+        number: c.eway.number,
+        vehicle: c.vehicle?.registrationNumber ?? "",
+        when: hours <= 0 ? "has expired" : `expires in ${Math.max(1, Math.round(hours))} hour(s)`,
+        until: c.eway.validUpto.toLocaleString("en-IN", { timeZone: tz }),
+      },
+    });
+  }
+  return list.length;
+}
+
 const SUB_STAGES = [7, 3, 1, 0]; // days left at which the owner is told; 0 = ended
 
 export async function subscriptionReminders(org, now = Date.now()) {
@@ -226,7 +261,8 @@ export async function runScheduled(now = Date.now()) {
   const orgs = await Organization.find({ status: "active" })
     .select("timezone")
     .lean();
-  const out = { trips: 0, missed: 0, documents: 0, maintenance: 0, subscriptions: 0 };
+  await closeForgottenDuty(now);
+  const out = { eway: 0, trips: 0, missed: 0, documents: 0, maintenance: 0, subscriptions: 0 };
   for (const o of orgs) {
     out.subscriptions += await subscriptionReminders(o._id, now);
     // API-02: skip routine jobs for expired organizations.
@@ -235,6 +271,7 @@ export async function runScheduled(now = Date.now()) {
     out.trips += await tripsStartingSoon(o._id, o.timezone, now);
     out.missed += await missedTrips(o._id, o.timezone, now);
     out.documents += await documentReminders(o._id, now);
+    out.eway += await ewayReminders(o._id, o.timezone, now);
     out.maintenance += await maintenanceDue(o._id, o.timezone, now);
   }
   return out;

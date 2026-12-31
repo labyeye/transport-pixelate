@@ -24,13 +24,13 @@ export const protect = ah(async (req, _res, next) => {
     throw forbidden("Organization is suspended");
   // An expired trial / unpaid plan locks the product, except billing/auth and safety-critical live trip operations.
   const url = req.originalUrl || "";
-  const isBillingOrAuth = /^\/api\/v1\/(subscription|auth)(\/|\?|$)/.test(url);
+  const isBillingOrAuth = /^\/api\/v1\/(subscription|auth|support)(\/|\?|$)/.test(url);
   const isSafetyOrLiveTrip =
-    /^\/api\/v1\/driver\/(me|trips)(\/|\?|$)/.test(url) &&
+    /^\/api\/v1\/driver\/(me|trips|duty\/end)(\/|\?|$)/.test(url) &&
     !/\/(ready|start)(\/|\?|$)/.test(url);
   const isLiveTripEventsOrManifest =
     /^\/api\/v1\/trips\/[a-f\d]{24}\/(events|manifest)(\/|\?|$)/i.test(url) ||
-    /^\/api\/v1\/tracking\/(mobile\/ping|ingest)(\/|\?|$)/.test(url);
+    /^\/api\/v1\/tracking\/(mobile\/(ping|token)|ingest)(\/|\?|$)/.test(url);
   if (!isBillingOrAuth && !isSafetyOrLiveTrip && !isLiveTripEventsOrManifest)
     await assertActive(user.organization);
   req.user = user;

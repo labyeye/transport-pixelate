@@ -148,7 +148,7 @@ const registerSchema = z.object({
   // Optional: the sign-up form only asks for name / email / password, the onboarding wizard fills in the rest.
   organizationName: z.string().trim().min(2).max(120).optional(),
   category: z
-    .enum(["school", "employee", "institution", "contractor", "other"])
+    .enum(["school", "employee", "institution", "contractor", "goods", "other"])
     .default("school"),
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email(),
@@ -202,7 +202,7 @@ r.post(
 // Onboarding wizard, step 1 and finish. `complete` flips the account to onboarded so the app stops redirecting.
 const onboardingSchema = z.object({
   organizationName: z.string().trim().min(2).max(120),
-  category: z.enum(["school", "employee", "institution", "contractor", "other"]),
+  category: z.enum(["school", "employee", "institution", "contractor", "goods", "other"]),
   phone: z.string().trim().regex(/^\+?[1-9]\d{7,14}$/, "Invalid phone number"),
   address: z.string().trim().max(300).optional(),
   gstNumber: z

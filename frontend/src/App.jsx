@@ -8,13 +8,20 @@ import { getNavGroups } from "@/config/navigation";
 import { post } from "@/services/api";
 import AuthPage from "@/pages/AuthPage";
 import { ForgotPasswordPage, ResetPasswordPage } from "@/pages/PasswordPages";
+import { useUsageTracker } from "@/hooks/useUsageTracker";
+import { useNestoReturn } from "@/hooks/useNestoReturn";
+import { AppShellSkeleton } from "@/components/ui/content-skeleton";
 
+const ConnectNestoPage = lazy(() => import("@/pages/ConnectNestoPage"));
 const RegisterPage = lazy(() => import("@/pages/RegisterPage"));
 const OnboardingPage = lazy(() => import("@/pages/OnboardingPage"));
 const WelcomePage = lazy(() => import("@/pages/WelcomePage"));
 const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
 const VehiclesPage = lazy(() => import("@/pages/VehiclesPage"));
 const PassengersPage = lazy(() => import("@/pages/PassengersPage"));
+const DriverDetailPage = lazy(() => import("@/pages/DriverDetailPage"));
+const VehicleDetailPage = lazy(() => import("@/pages/VehicleDetailPage"));
+const ConsignmentsPage = lazy(() => import("@/pages/ConsignmentsPage"));
 const TrackingPage = lazy(() => import("@/pages/TrackingPage"));
 const MaintenancePage = lazy(() => import("@/pages/MaintenancePage"));
 const FuelExpensesPage = lazy(() => import("@/pages/FuelExpensesPage"));
@@ -30,6 +37,7 @@ const DriversPage = lazy(() => import("@/pages/DriversPage"));
 const SubscriptionPage = lazy(() => import("@/pages/SubscriptionPage"));
 const AlertsPage = lazy(() => import("@/pages/AlertsPage"));
 const CreditsPage = lazy(() => import("@/pages/CreditsPage"));
+const SupportPage = lazy(() => import("@/pages/SupportPage"));
 
 const qc = new QueryClient({
   defaultOptions: {
@@ -130,6 +138,17 @@ function AuthedOnly({ children }) {
   if (loading) return null;
   return user ? <>{children}</> : <Navigate to="/login" replace />;
 }
+function RouteFallback() {
+  const { user } = useAuth();
+  return user ? <AppShellSkeleton /> : <PageLoader />;
+}
+
+function UsageTracker() {
+  useUsageTracker();
+  useNestoReturn(!!useAuth().user);
+  return null;
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={qc}>
@@ -137,7 +156,8 @@ export default function App() {
         <AuthProvider>
           <CreditsProvider>
             <BrowserRouter>
-              <Suspense fallback={<PageLoader />}>
+              <UsageTracker />
+              <Suspense fallback={<RouteFallback />}>
                 <Routes>
                   <Route path="/login" element={<AuthPage />} />
                   <Route path="/register" element={<RegisterPage />} />
@@ -186,6 +206,30 @@ export default function App() {
                     element={
                       <Protected permission="drivers:read">
                         <DriversPage />
+                      </Protected>
+                    }
+                  />
+                  <Route
+                    path="/vehicles/:id"
+                    element={
+                      <Protected permission="vehicles:read">
+                        <VehicleDetailPage />
+                      </Protected>
+                    }
+                  />
+                  <Route
+                    path="/drivers/:id"
+                    element={
+                      <Protected permission="drivers:read">
+                        <DriverDetailPage />
+                      </Protected>
+                    }
+                  />
+                  <Route
+                    path="/consignments"
+                    element={
+                      <Protected permission="consignments:read">
+                        <ConsignmentsPage />
                       </Protected>
                     }
                   />
@@ -309,6 +353,15 @@ export default function App() {
                       </Protected>
                     }
                   />
+                  <Route
+                    path="/support"
+                    element={
+                      <Protected>
+                        <SupportPage />
+                      </Protected>
+                    }
+                  />
+                  <Route path="/connect-nesto" element={<ConnectNestoPage />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </Suspense>
